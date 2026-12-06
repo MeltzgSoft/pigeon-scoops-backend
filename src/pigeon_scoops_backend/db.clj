@@ -3,33 +3,10 @@
             [integrant.core :as ig]
             [next.jdbc :as jdbc]
             [next.jdbc.connection :as njc]
-            [next.jdbc.result-set :as rs])
+            [next.jdbc.result-set :as rs]
+            [pigeon-scoops-backend.utils :refer [retry!]])
   (:import (com.zaxxer.hikari HikariDataSource)
            (java.sql Array)))
-
-(defn retry! [operation {:keys [max-attempts delay-ms sleep-fn]
-                         :or   {sleep-fn #(Thread/sleep %)}}]
-  (when-not (pos-int? max-attempts)
-    (throw (IllegalArgumentException. "max-attempts must be a positive integer")))
-  (loop [attempt 1]
-    (let [result (try
-                   {:value (operation)}
-                   (catch Exception exception
-                     {:exception exception}))]
-      (if-some [exception (:exception result)]
-        (if (< attempt max-attempts)
-          (do
-            (log/warn exception
-                      (format "Database connection attempt %d/%d failed; retrying in %d ms"
-                              attempt max-attempts delay-ms))
-            (sleep-fn delay-ms)
-            (recur (inc attempt)))
-          (do
-            (log/error exception
-                       (format "Could not connect to the database after %d attempts"
-                               max-attempts))
-            (throw exception)))
-        (:value result)))))
 
 (defn create-pool! [jdbc-url]
   (let [pool (njc/->pool HikariDataSource {:jdbcUrl jdbc-url})]
