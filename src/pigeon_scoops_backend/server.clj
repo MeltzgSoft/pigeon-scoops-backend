@@ -2,8 +2,8 @@
   (:gen-class)
   (:require [clojure.tools.logging :as log]
             [integrant.core :as ig]
-            [pigeon-scoops-backend.db]
             [pigeon-scoops-backend.db-tasks]
+            [pigeon-scoops-backend.db.postgres]
             [pigeon-scoops-backend.router :as router]
             [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
             [ring.adapter.jetty :as jetty])

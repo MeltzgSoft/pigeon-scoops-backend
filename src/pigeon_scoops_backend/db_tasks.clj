@@ -4,7 +4,7 @@
             [clojure.tools.cli :as cli]
             [clojure.tools.logging :as log]
             [integrant.core :as ig]
-            [pigeon-scoops-backend.db]
+            [pigeon-scoops-backend.db.postgres]
             [pigeon-scoops-backend.menu.db :as menu-db]
             [pigeon-scoops-backend.user-order.db :as order-db]
             [pigeon-scoops-backend.utils :refer [end-time with-connection! load-config! init-system!]]
