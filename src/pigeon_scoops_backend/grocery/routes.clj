@@ -1,8 +1,8 @@
 (ns pigeon-scoops-backend.grocery.routes
-  (:require [pigeon-scoops-backend.schema :refer [create-response sub-schema]]
-            [pigeon-scoops-backend.grocery.handlers :as grocery]
+  (:require [pigeon-scoops-backend.grocery.handlers :as grocery]
             [pigeon-scoops-backend.grocery.schema :as schema]
-            [pigeon-scoops-backend.middleware :as mw]))
+            [pigeon-scoops-backend.middleware :as mw]
+            [pigeon-scoops-backend.schema :refer [create-response sub-schema]]))
 
 (def public-keys [:grocery/id :grocery/department :grocery/name])
 

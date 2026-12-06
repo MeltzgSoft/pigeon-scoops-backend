@@ -1,3 +1,4 @@
 {:remove-multiple-non-indenting-spaces? true
- :align-form-columns? true
- :align-map-columns? true}
+ :align-form-columns?                   true
+ :align-map-columns?                    true
+ :sort-ns-references?                   true}

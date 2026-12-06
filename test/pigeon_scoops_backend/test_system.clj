@@ -7,10 +7,10 @@
             [integrant.repl.state :as state]
             [muuntaja.core :as m]
             [pigeon-scoops-backend.auth :as auth0]
-            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
             [pigeon-scoops-backend.db-tasks]
-            [ring.mock.request :as mock]
-            [pigeon-scoops-backend.server])
+            [pigeon-scoops-backend.server]
+            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
+            [ring.mock.request :as mock])
   (:import (java.net Socket)
            (java.security KeyPairGenerator)
            (java.util Date UUID)))

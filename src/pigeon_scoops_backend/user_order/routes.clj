@@ -1,7 +1,7 @@
 (ns pigeon-scoops-backend.user-order.routes
-  (:require [pigeon-scoops-backend.schema :refer [create-response sub-schema]]
-            [pigeon-scoops-backend.grocery.schema :refer [grocery]]
+  (:require [pigeon-scoops-backend.grocery.schema :refer [grocery]]
             [pigeon-scoops-backend.middleware :as mw]
+            [pigeon-scoops-backend.schema :refer [create-response sub-schema]]
             [pigeon-scoops-backend.user-order.db :as order-db]
             [pigeon-scoops-backend.user-order.handlers :as order]
             [pigeon-scoops-backend.user-order.schema :as schema]

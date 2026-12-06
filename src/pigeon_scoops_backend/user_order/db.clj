@@ -3,13 +3,13 @@
             [honey.sql.helpers :as h]
             [next.jdbc :as jdbc]
             [next.jdbc.sql :as sql]
+            [pigeon-scoops-backend.menu.db :as menu-db]
+            [pigeon-scoops-backend.units.common :refer [reduce-amounts]]
+            [pigeon-scoops-backend.user-order.transforms :refer [infer-order-status]]
             [pigeon-scoops-backend.utils :refer [apply-db-str->keyword
                                                  apply-keyword->db-str
                                                  keyword->db-str
-                                                 with-connection!]]
-            [pigeon-scoops-backend.units.common :refer [reduce-amounts]]
-            [pigeon-scoops-backend.menu.db :as menu-db]
-            [pigeon-scoops-backend.user-order.transforms :refer [infer-order-status]]))
+                                                 with-connection!]]))
 
 (defn assoc-item-size-quantity! [db & order-items]
   (let [menu-item-sizes (->> order-items

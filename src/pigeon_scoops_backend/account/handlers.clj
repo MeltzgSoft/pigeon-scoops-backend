@@ -2,8 +2,8 @@
   (:require [pigeon-scoops-backend.account.db :as account-db]
             [pigeon-scoops-backend.auth :as auth0]
             [pigeon-scoops-backend.utils :refer [with-connection!]]
-            [ring.util.response :as rr]
-            [ring.util.codec :refer [form-decode]]))
+            [ring.util.codec :refer [form-decode]]
+            [ring.util.response :as rr]))
 
 (defn get-accounts! [auth db]
   (fn [_]

@@ -1,6 +1,6 @@
 (ns pigeon-scoops-backend.auth
-  (:require [clojure.set :as set]
-            [clj-http.client :as http]
+  (:require [clj-http.client :as http]
+            [clojure.set :as set]
             [integrant.core :as ig]
             [muuntaja.core :as m]))
 

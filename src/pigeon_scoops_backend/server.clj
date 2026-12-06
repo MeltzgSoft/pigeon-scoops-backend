@@ -2,11 +2,11 @@
   (:gen-class)
   (:require [clojure.tools.logging :as log]
             [integrant.core :as ig]
-            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
-            [pigeon-scoops-backend.router :as router]
-            [ring.adapter.jetty :as jetty]
             [pigeon-scoops-backend.db]
-            [pigeon-scoops-backend.db-tasks])
+            [pigeon-scoops-backend.db-tasks]
+            [pigeon-scoops-backend.router :as router]
+            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
+            [ring.adapter.jetty :as jetty])
   (:import (org.eclipse.jetty.server Server)))
 
 (defmethod ig/init-key :server/jetty [_ {:keys [handler port]}]

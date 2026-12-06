@@ -1,9 +1,9 @@
 (ns pigeon-scoops-backend.recipe.routes
-  (:require [pigeon-scoops-backend.schema :refer [create-response sub-schema]]
-            [pigeon-scoops-backend.grocery.schema :refer [grocery]]
+  (:require [pigeon-scoops-backend.grocery.schema :refer [grocery]]
             [pigeon-scoops-backend.middleware :as mw]
             [pigeon-scoops-backend.recipe.handlers :as recipe]
-            [pigeon-scoops-backend.recipe.schema :as schema]))
+            [pigeon-scoops-backend.recipe.schema :as schema]
+            [pigeon-scoops-backend.schema :refer [create-response sub-schema]]))
 
 (def create-recipe
   (sub-schema schema/recipe [:recipe/name

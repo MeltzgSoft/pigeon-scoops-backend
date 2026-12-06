@@ -1,8 +1,8 @@
 (ns pigeon-scoops-backend.menu.routes
-  (:require [pigeon-scoops-backend.schema :refer [create-response sub-schema]]
-            [pigeon-scoops-backend.menu.handlers :as menu]
+  (:require [pigeon-scoops-backend.menu.handlers :as menu]
             [pigeon-scoops-backend.menu.schema :as schema]
-            [pigeon-scoops-backend.middleware :as mw]))
+            [pigeon-scoops-backend.middleware :as mw]
+            [pigeon-scoops-backend.schema :refer [create-response sub-schema]]))
 
 (def create-menu
   (sub-schema schema/menu [:menu/name

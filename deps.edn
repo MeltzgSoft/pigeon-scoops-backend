@@ -1,25 +1,25 @@
 {:paths ["src" "resources"]
  :deps
- {org.clojure/clojure                     {:mvn/version "1.12.6"}
-  ring/ring                               {:mvn/version "1.15.5"}
+ {org.clojure/clojure                     {:mvn/version "1.12.8"}
+  ring/ring                               {:mvn/version "1.15.6"}
   ring-logger/ring-logger                 {:mvn/version "1.1.1"}
   integrant/integrant                     {:mvn/version "1.0.1"}
   environ/environ                         {:mvn/version "1.2.0"}
-  metosin/malli                           {:mvn/version "0.20.3"}
+  metosin/malli                           {:mvn/version "0.20.4"}
   metosin/reitit                          {:mvn/version "0.11.0"}
-  com.github.seancorfield/next.jdbc       {:mvn/version "1.3.1118"}
-  org.postgresql/postgresql               {:mvn/version "42.7.14"}
+  com.github.seancorfield/next.jdbc       {:mvn/version "1.4.72"}
+  org.postgresql/postgresql               {:mvn/version "42.7.15"}
   clj-http/clj-http                       {:mvn/version "3.13.1"}
   ovotech/ring-jwt                        {:mvn/version "2.3.0"}
   camel-snake-kebab/camel-snake-kebab     {:mvn/version "0.4.3"}
   com.zaxxer/HikariCP                     {:mvn/version "7.1.0"}
-  org.flywaydb/flyway-database-postgresql {:mvn/version "13.10.0"}
+  org.flywaydb/flyway-database-postgresql {:mvn/version "13.13.0"}
   ring-cors/ring-cors                     {:mvn/version "0.1.13"}
   ring/ring-codec                         {:mvn/version "1.3.0"}
-  com.github.seancorfield/honeysql        {:mvn/version "2.7.1479"}
+  com.github.seancorfield/honeysql        {:mvn/version "2.8.85"}
   org.clojure/tools.cli                   {:mvn/version "1.4.256"}
-  ch.qos.logback/logback-classic          {:mvn/version "1.6.5"}
-  ch.qos.logback/logback-core             {:mvn/version "1.6.5"}
+  ch.qos.logback/logback-classic          {:mvn/version "1.6.8"}
+  ch.qos.logback/logback-core             {:mvn/version "1.6.8"}
   org.slf4j/slf4j-api                     {:mvn/version "2.0.20"}
   org.slf4j/jcl-over-slf4j                {:mvn/version "2.0.20"}
   org.slf4j/log4j-over-slf4j              {:mvn/version "2.0.20"}
@@ -27,37 +27,37 @@
   org.slf4j/jul-to-slf4j                  {:mvn/version "2.0.20"}
   org.apache.logging.log4j/log4j-to-slf4j {:mvn/version "2.26.1"}
   tea-time/tea-time                       {:mvn/version "1.0.1"}
-  org.clojure/tools.logging               {:mvn/version "1.3.1"}}
+  org.clojure/tools.logging               {:mvn/version "1.3.2"}}
  :aliases
- {:test         {:extra-paths ["test"]
-                 :extra-deps  {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" :git/sha "dfb30dd"}
-                               ring/ring-mock                       {:mvn/version "0.6.2"}
-                               integrant/repl                       {:mvn/version "0.5.1"}
-                               org.testcontainers/postgresql        {:mvn/version "1.21.4"}
-                               buddy/buddy-sign                     {:mvn/version "3.6.1-359"}}
-                 :main-opts   ["-m" "cognitect.test-runner"]
-                 :exec-fn     cognitect.test-runner.api/test}
-  :dev          {:extra-paths ["dev/src" "test"]
-                 :extra-deps  {ring/ring-mock                {:mvn/version "0.6.2"}
-                               integrant/repl                {:mvn/version "0.5.1"}
-                               org.testcontainers/postgresql {:mvn/version "1.21.4"}
-                               buddy/buddy-sign                     {:mvn/version "3.6.1-359"}}}
-  :nrepl {:extra-deps {nrepl/nrepl {:mvn/version "1.8.0"}
-                       cider/cider-nrepl {:mvn/version "0.63.1"}
-                       io.julienvincent/clojure-test {:mvn/version "0.5.3"}
-                       io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
-          :main-opts  ["--main" "nrepl.cmdline"
-                       "--middleware" "[cider.nrepl/cider-middleware]"
-                       "--interactive"]}
-  :cljfmt       {:extra-paths ["dev" "test"]
-                 :extra-deps  {dev.weavejester/cljfmt {:mvn/version "0.16.6"}}
-                 :main-opts   ["-m" "cljfmt.main"]}
-  :clj-kondo    {:extra-paths ["dev" "test"]
-                 :extra-deps  {clj-kondo/clj-kondo {:mvn/version "2026.08.04"}}
-                 :main-opts   ["-m" "clj-kondo.main"]}
-  :outdated     {:deps      {com.github.liquidz/antq {:mvn/version "2.11.1276"}}
-                 :main-opts ["-m" "antq.core"]}
-  :slim         {:deps       {io.github.abogoyavlensky/slim {:mvn/version "0.3.2"}}
-                 :ns-default slim.app
-                 :exec-args  {:main-ns   pigeon-scoops-backend.server
-                              :uber-file "target/pigeon-scoops.jar"}}}}
+ {:test      {:extra-paths ["test"]
+              :extra-deps  {io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" :git/sha "dfb30dd"}
+                            ring/ring-mock                       {:mvn/version "0.6.2"}
+                            integrant/repl                       {:mvn/version "0.5.1"}
+                            org.testcontainers/postgresql        {:mvn/version "1.21.4"}
+                            buddy/buddy-sign                     {:mvn/version "3.6.1-359"}}
+              :main-opts   ["-m" "cognitect.test-runner"]
+              :exec-fn     cognitect.test-runner.api/test}
+  :dev       {:extra-paths ["dev/src" "test"]
+              :extra-deps  {ring/ring-mock                {:mvn/version "0.6.2"}
+                            integrant/repl                {:mvn/version "0.5.1"}
+                            org.testcontainers/postgresql {:mvn/version "1.21.4"}
+                            buddy/buddy-sign              {:mvn/version "3.6.1-359"}}}
+  :nrepl     {:extra-deps {nrepl/nrepl                          {:mvn/version "1.8.0"}
+                           cider/cider-nrepl                    {:mvn/version "0.64.1"}
+                           io.julienvincent/clojure-test        {:mvn/version "0.5.3"}
+                           io.github.cognitect-labs/test-runner {:git/tag "v0.5.1" :git/sha "dfb30dd"}}
+              :main-opts  ["--main" "nrepl.cmdline"
+                           "--middleware" "[cider.nrepl/cider-middleware]"
+                           "--interactive"]}
+  :cljfmt    {:extra-paths ["dev" "test"]
+              :extra-deps  {dev.weavejester/cljfmt {:mvn/version "0.16.6"}}
+              :main-opts   ["-m" "cljfmt.main"]}
+  :clj-kondo {:extra-paths ["dev" "test"]
+              :extra-deps  {clj-kondo/clj-kondo {:mvn/version "2026.12.01"}}
+              :main-opts   ["-m" "clj-kondo.main"]}
+  :outdated  {:deps      {com.github.liquidz/antq {:mvn/version "2.11.1276"}}
+              :main-opts ["-m" "antq.core"]}
+  :slim      {:deps       {io.github.abogoyavlensky/slim {:mvn/version "0.3.2"}}
+              :ns-default slim.app
+              :exec-args  {:main-ns   pigeon-scoops-backend.server
+                           :uber-file "target/pigeon-scoops.jar"}}}}

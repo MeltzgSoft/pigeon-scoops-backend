@@ -1,6 +1,6 @@
 (ns pigeon-scoops-backend.account.routes
-  (:require [pigeon-scoops-backend.account.schema :as schema]
-            [pigeon-scoops-backend.account.handlers :as account]
+  (:require [pigeon-scoops-backend.account.handlers :as account]
+            [pigeon-scoops-backend.account.schema :as schema]
             [pigeon-scoops-backend.middleware :as mw]))
 
 (def wrap-edit-roles
