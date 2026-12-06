@@ -1,4 +1,4 @@
-(ns pigeon-scoops-backend.db
+(ns pigeon-scoops-backend.db.postgres
   (:require [clojure.tools.logging :as log]
             [integrant.core :as ig]
             [next.jdbc :as jdbc]
