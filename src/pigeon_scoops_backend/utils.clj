@@ -1,24 +1,29 @@
 (ns pigeon-scoops-backend.utils
   (:require [environ.core :refer [env]]
             [integrant.core :as ig]
+            [malli.core :as m]
+            [malli.transform :refer [string-transformer]]
             [next.jdbc :as jdbc]
             [pigeon-scoops-backend.units.common :as common])
   (:import (java.time Duration)))
 
-(defn read-env! [form]
-  (if (keyword? form)
-    (env form)
-    (let [[var-type var-name var-default] form
-          value                           (env var-name)
-          parser                          (case var-type
-                                            :int parse-long
-                                            :double parse-double
-                                            :boolean parse-boolean
-                                            :uuid parse-uuid
-                                            identity)]
-      (if value
-        (parser value)
-        var-default))))
+(defmulti read-env! type)
+
+(defmethod read-env! clojure.lang.Keyword
+  [var-key]
+  (read-env! [var-key :string]))
+
+(defmethod read-env! clojure.lang.IPersistentMap
+  [{:keys [var-key schema default]}]
+  (read-env! [var-key schema default]))
+
+(defmethod read-env! clojure.lang.Sequential
+  [[var-key schema default]]
+  (m/decode
+   schema
+   (or (env var-key)
+       default)
+   string-transformer))
 
 (defn load-config! [config-file]
   (->> config-file
