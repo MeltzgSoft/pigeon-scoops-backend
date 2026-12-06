@@ -3,6 +3,49 @@
             [pigeon-scoops-backend.utils :as utils])
   (:import (java.time ZonedDateTime)))
 
+(deftest retry!-test
+  (testing "returns immediately after a successful operation"
+    (let [attempts (atom 0)
+          delays   (atom [])]
+      (is (= :connected
+             (utils/retry! #(do (swap! attempts inc) :connected)
+                           {:max-attempts 3
+                            :delay-ms     50
+                            :sleep-fn     #(swap! delays conj %)})))
+      (is (= 1 @attempts))
+      (is (empty? @delays))))
+  (testing "retries failed operations up to the configured maximum"
+    (let [attempts (atom 0)
+          delays   (atom [])]
+      (is (= :connected
+             (utils/retry! #(if (< (swap! attempts inc) 3)
+                              (throw (ex-info "database unavailable" {}))
+                              :connected)
+                           {:max-attempts 3
+                            :delay-ms     50
+                            :sleep-fn     #(swap! delays conj %)})))
+      (is (= 3 @attempts))
+      (is (= [50 50] @delays))))
+  (testing "rethrows the operation error when all attempts fail"
+    (let [attempts (atom 0)
+          failure  (ex-info "database unavailable" {})]
+      (is (identical? failure
+                      (try
+                        (utils/retry! #(do (swap! attempts inc) (throw failure))
+                                      {:max-attempts 3
+                                       :delay-ms     0
+                                       :sleep-fn     (constantly nil)})
+                        (catch Exception exception
+                          exception))))
+      (is (= 3 @attempts))))
+  (testing "rejects a non-positive maximum attempt count"
+    (is (thrown-with-msg? IllegalArgumentException
+                          #"max-attempts must be a positive integer"
+                          (utils/retry! (constantly :connected)
+                                        {:max-attempts 0
+                                         :delay-ms     50
+                                         :sleep-fn     (constantly nil)})))))
+
 (deftest keyword->db-str-test
   (testing "converts a keyword to its string representation without the leading colon"
     (are [k expected] (= (utils/keyword->db-str k) expected)
