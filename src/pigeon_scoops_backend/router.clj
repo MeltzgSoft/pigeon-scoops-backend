@@ -21,7 +21,7 @@
             [ring.middleware.cors :refer [wrap-cors]]
             [ring.middleware.params :refer [wrap-params]]))
 
-(defn- router-config [jwt-config]
+(defn- router-config [jwt-config datomic-conn]
   {:validate  rs/validate
    :exception pretty/exception
    :data      {:coercion   (coercion-malli/create
@@ -42,7 +42,8 @@
                             coercion/coerce-request-middleware
                             coercion/coerce-response-middleware
                             (mw/wrap-auth0 jwt-config)
-                            mw/wrap-remove-nil-keys]}})
+                            mw/wrap-remove-nil-keys
+                            (mw/with-db datomic-conn)]}})
 
 (def openapi-docs
   ["/openapi.json"
@@ -55,20 +56,20 @@
                                                            :bearerFormat "JWT"}}}}
           :handler (openapi/create-openapi-handler)}}])
 
-(defn routes [{:keys [auth] :as env}]
+(defn routes [{:keys [auth datomic-conn] :as env}]
   (wrap-with-logger
    (ring/ring-handler
     (ring/router
      [openapi-docs
       ["/v1"
        {:openapi {:security [{"auth" []}]}}
-       (grocery/routes env)
+       grocery/routes
        (recipe/routes env)
        (menu/routes env)
        (user-order/routes env)
        (util-api/routes)
        (account/routes env)]]
-     (router-config (:jwt-config auth)))
+     (router-config (:jwt-config auth) datomic-conn))
     (ring/routes
      (swagger-ui/create-swagger-ui-handler
       {:path   "/"

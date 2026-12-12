@@ -1,5 +1,6 @@
 (ns pigeon-scoops-backend.middleware
   (:require [clojure.string :as str]
+            [datomic.api :as d]
             [pigeon-scoops-backend.utils :refer [doall-deep remove-nil-keys]]
             [ring.middleware.jwt :as jwt]
             [ring.util.response :as rr]))
@@ -77,4 +78,13 @@
                                            :data    (:uri request)
                                            :type    :authorization-required})
                              (rr/status 401))))))}))
+
+(defn with-db [conn]
+  {:name        ::db
+   :description "adds the datomic db connection and a datomic db instance to the request"
+   :wrap        (fn [handler]
+                  (fn [request]
+                    (-> request
+                        (assoc ::db-conn conn)
+                        (handler))))})
 

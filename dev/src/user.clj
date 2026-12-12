@@ -2,20 +2,21 @@
   (:require [clj-http.client :as http]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
+            [clojure.pprint :refer [pprint]]
             [clojure.string :as str]
+            [datomic.api :as d]
             [integrant.core :as ig]
             [integrant.repl :as ig-repl]
             [integrant.repl.state :as state]
-            [muuntaja.core :as mtj]
             [malli.core :as m]
+            [muuntaja.core :as mtj]
             [pigeon-scoops-backend.auth :as auth0]
-            [pigeon-scoops-backend.utils :refer [init-system! load-config!]]
-            [ring.mock.request :as mock]
-            [clojure.pprint :refer [pprint]]
-            [pigeon-scoops-backend.db]
             [pigeon-scoops-backend.db-tasks]
-            [pigeon_scoops_backend.server]
-            [pigeon-scoops-backend.units.common :as common])
+            [pigeon-scoops-backend.db.postgres]
+            [pigeon-scoops-backend.grocery.db.datomic :as gdb]
+            [pigeon-scoops-backend.server]
+            [pigeon-scoops-backend.utils :refer [init-system! load-config!]]
+            [ring.mock.request :as mock])
   (:import (java.util UUID)
            (org.testcontainers.containers PostgreSQLContainer)))
 
@@ -254,6 +255,7 @@
      (ig/halt! task-system)
      (-> base-config
          (assoc-in [:db/postgres :jdbc-url] jdbc-url)
+         (assoc-in [:db/datomic :delete-on-halt?] true)
          (ig/expand)))))
 
 (defn go!
@@ -292,9 +294,35 @@
         {:recipe     "recipes"
          :grocery    "groceries"
          :user-order "orders"})))))
-  (common/convert 1 :volume/floz :volume/tbsp)
-  (m/coerce :string 22)
+  (println *e)
+  (instance? clojure.lang.ISeq (map inc [1 2 3]))
+  (m/validate [:map
+               [:entity/name :string]
+               [:entity/subs [:vector
+                              [:map
+                               [:sub/since :string]
+                               [:sub/user :int]]]]]
+              {:entity/name "hi" :entity/subs [{:sub/user 1 :sub/since "2018/1/1"}]})
+  (let [conn    (-> state/system :db/datomic :conn)
+        grocery {:grocery/name "foo" :grocery/department :department/dairy :grocery/units [{:grocery-unit/source "store"} {:grocery-unit/source "fridge"}]}
+        gid     (gdb/insert-grocery! conn grocery)
+        grocery (gdb/find-grocery-by-id! conn gid)]
+    (pprint grocery)
+    (gdb/update-grocery! conn (-> grocery
+                                  (assoc :grocery/name "bar")
+                                  (update :grocery/units #(vector (assoc (first %) :grocery-unit/source "mall")
+                                                                  {:grocery-unit/source "garbage"}))))
+    (pprint (gdb/find-grocery-by-id! conn gid))
+    (gdb/delete-grocery! conn gid)
+    (pprint (gdb/find-grocery-by-id! conn gid))
+    (pprint (gdb/find-all-groceries! conn))
+    (pprint (gdb/find-all-groceries! conn true)))
+
+  (gdb/find-all-groceries! (-> state/system :db/datomic :conn) true)
+  (gdb/delete-grocery! (-> state/system :db/datomic :conn) 17592186045420)
+  (println *e)
   (go!)
+  (do (halt!) (go! false))
   (halt!)
   (ig-reset!)
   (ig-reset-all!))

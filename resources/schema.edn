@@ -1,0 +1,46 @@
+[;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; grocery
+ {:db/ident       :grocery/name
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Name of the grocery item"
+  :db/index       true}
+ {:db/ident       :grocery/department
+  :db/valueType   :db.type/keyword
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Department the item is found in in the a grocery store"}
+ {:db/ident       :grocery/deleted?
+  :db/valueType   :db.type/boolean
+  :db/cardinality :db.cardinality/one
+  :db/doc         "true if deleted"}
+ {:db/ident       :grocery/units
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/many
+  :db/doc         "Size options available for this item"
+  :db/isComponent true}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; grocery-unit
+ {:db/ident       :grocery-unit/source
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Where the unit can be purchased"}
+ {:db/ident       :grocery-unit/unit-cost
+  :db/valueType   :db.type/double
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Unit's cost in USD"}
+ {:db/ident       :grocery-unit/unit-common
+  :db/valueType   :db.type/tuple
+  :db/tupleTypes  [:db.type/double :db.type/keyword]
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Size of the unit in common units, [qty, unit-type]"}
+ {:db/ident       :grocery-unit/unit-mass
+  :db/valueType   :db.type/tuple
+  :db/tupleTypes  [:db.type/double :db.type/keyword]
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Mass of the unit, [qty, unit-type]"}
+ {:db/ident       :grocery-unit/unit-volume
+  :db/valueType   :db.type/tuple
+  :db/tupleTypes  [:db.type/double :db.type/keyword]
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Volume of the unit, [qty, unit-type]"}]
+
