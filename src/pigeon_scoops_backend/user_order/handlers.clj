@@ -1,6 +1,6 @@
 (ns pigeon-scoops-backend.user-order.handlers
   (:require [next.jdbc :as jdbc]
-            [pigeon-scoops-backend.grocery.db :refer [find-grocery-by-id!]]
+            [pigeon-scoops-backend.grocery.db.sql :refer [find-grocery-by-id!]]
             [pigeon-scoops-backend.grocery.transforms :refer [grocery-for-amount]]
             [pigeon-scoops-backend.menu.db :as menu-db]
             [pigeon-scoops-backend.recipe.db :as recipe-db]
