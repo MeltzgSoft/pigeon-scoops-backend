@@ -1,7 +1,7 @@
 (ns pigeon-scoops-backend.recipe.handlers
   (:require [pigeon-scoops-backend.grocery.db.sql :refer [find-grocery-by-id!]]
             [pigeon-scoops-backend.grocery.transforms :refer [grocery-for-amount]]
-            [pigeon-scoops-backend.recipe.db :as recipe-db]
+            [pigeon-scoops-backend.recipe.db.sql :as recipe-db]
             [pigeon-scoops-backend.recipe.transforms :as transforms]
             [pigeon-scoops-backend.responses :as responses]
             [pigeon-scoops-backend.utils :refer [with-connection!]]
