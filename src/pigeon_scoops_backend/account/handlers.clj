@@ -1,5 +1,5 @@
 (ns pigeon-scoops-backend.account.handlers
-  (:require [pigeon-scoops-backend.account.db :as account-db]
+  (:require [pigeon-scoops-backend.account.db.sql :as account-db]
             [pigeon-scoops-backend.auth :as auth0]
             [pigeon-scoops-backend.utils :refer [with-connection!]]
             [ring.util.codec :refer [form-decode]]

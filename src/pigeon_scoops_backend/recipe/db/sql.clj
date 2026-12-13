@@ -1,4 +1,4 @@
-(ns pigeon-scoops-backend.recipe.db
+(ns pigeon-scoops-backend.recipe.db.sql
   (:require [honey.sql :as hsql]
             [honey.sql.helpers :as h]
             [next.jdbc :as jdbc]
