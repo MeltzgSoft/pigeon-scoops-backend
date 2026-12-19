@@ -5,7 +5,6 @@
             [clojure.pprint :refer [pprint]]
             [clojure.string :as str]
             [clojure.walk :as w]
-            [datomic.api :as d]
             [integrant.core :as ig]
             [integrant.repl :as ig-repl]
             [integrant.repl.state :as state]
@@ -303,23 +302,6 @@
                                [:sub/since :string]
                                [:sub/user :int]]]]]
               {:entity/name "hi" :entity/subs [{:sub/user 1 :sub/since "2018/1/1"}]})
-  (let [conn    (-> state/system :db/datomic :conn)
-        grocery {:grocery/name "foo" :grocery/department :department/dairy :grocery/units [{:grocery-unit/source "store"} {:grocery-unit/source "fridge"}]}
-        gid     (gdb/insert-grocery! conn grocery)
-        grocery (gdb/find-grocery-by-id! conn gid)]
-    (pprint grocery)
-    (gdb/update-grocery! conn (-> grocery
-                                  (assoc :grocery/name "bar")
-                                  (update :grocery/units #(vector (assoc (first %) :grocery-unit/source "mall")
-                                                                  {:grocery-unit/source "garbage"}))))
-    (pprint (gdb/find-grocery-by-id! conn gid))
-    (gdb/delete-grocery! conn gid)
-    (pprint (gdb/find-grocery-by-id! conn gid))
-    (pprint (gdb/find-all-groceries! conn))
-    (pprint (gdb/find-all-groceries! conn true)))
-
-  (gdb/find-all-groceries! (-> state/system :db/datomic :conn) true)
-  (gdb/delete-grocery! (-> state/system :db/datomic :conn) 17592186045420)
   (println *e)
   (name :foo/bar)
   (->> "dev/resources/seed.edn"
