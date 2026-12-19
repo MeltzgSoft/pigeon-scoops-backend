@@ -5,8 +5,8 @@
             [clojure.tools.logging :as log]
             [integrant.core :as ig]
             [pigeon-scoops-backend.db.postgres]
-            [pigeon-scoops-backend.menu.db.sql :as menu-db]
-            [pigeon-scoops-backend.user-order.db.sql :as order-db]
+            [pigeon-scoops-backend.menu.db :as menu-db]
+            [pigeon-scoops-backend.user-order.db :as order-db]
             [pigeon-scoops-backend.utils :refer [end-time with-connection! load-config! init-system!]]
             [tea-time.core :as tt])
   (:import (java.time ZonedDateTime)

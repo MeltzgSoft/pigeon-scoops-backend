@@ -1,5 +1,5 @@
 (ns pigeon-scoops-backend.menu.handlers
-  (:require [pigeon-scoops-backend.menu.db.sql :as menu-db]
+  (:require [pigeon-scoops-backend.menu.db :as menu-db]
             [pigeon-scoops-backend.responses :as responses]
             [pigeon-scoops-backend.utils :refer [end-time]]
             [ring.util.response :as rr])
@@ -130,13 +130,13 @@
               :parameters
               :path
               (select-keys [:menu-id :menu-item-id :menu-item-size-id]))
-          menu-item-size                                   (-> request
-                                                               :parameters
-                                                               :body
-                                                               (assoc :menu-item-size/id menu-item-size-id
-                                                                      :menu-item-size/menu-id menu-id
-                                                                      :menu-item-size/menu-item-id menu-item-id))
-          menu-item                                        (menu-db/find-menu-item-by-id! db menu-item-id)]
+          menu-item-size (-> request
+                             :parameters
+                             :body
+                             (assoc :menu-item-size/id menu-item-size-id
+                                    :menu-item-size/menu-id menu-id
+                                    :menu-item-size/menu-item-id menu-item-id))
+          menu-item      (menu-db/find-menu-item-by-id! db menu-item-id)]
       (cond
         (not= menu-id (:menu-item/menu-id menu-item))
         (rr/bad-request {:type    "menu-mismatch"
@@ -154,9 +154,9 @@
               :parameters
               :path
               (select-keys [:menu-id :menu-item-id :menu-item-size-id]))
-          successful?                                      (menu-db/delete-menu-item-size! db {:menu-item-size/id           menu-item-size-id
-                                                                                               :menu-item-size/menu-id      menu-id
-                                                                                               :menu-item-size/menu-item-id menu-item-id})]
+          successful? (menu-db/delete-menu-item-size! db {:menu-item-size/id           menu-item-size-id
+                                                          :menu-item-size/menu-id      menu-id
+                                                          :menu-item-size/menu-item-id menu-item-id})]
       (if successful?
         (rr/status 204)
         (rr/bad-request (-> request :parameters :body))))))
