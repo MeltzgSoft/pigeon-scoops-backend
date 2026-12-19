@@ -1,6 +1,5 @@
 (ns pigeon-scoops-backend.middleware
   (:require [clojure.string :as str]
-            [datomic.api :as d]
             [pigeon-scoops-backend.utils :refer [doall-deep remove-nil-keys]]
             [ring.middleware.jwt :as jwt]
             [ring.util.response :as rr]))
