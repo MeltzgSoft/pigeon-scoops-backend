@@ -5,6 +5,7 @@
             [clojure.pprint :refer [pprint]]
             [clojure.string :as str]
             [clojure.walk :as w]
+            [datomic.api :as d]
             [integrant.core :as ig]
             [integrant.repl :as ig-repl]
             [integrant.repl.state :as state]
@@ -12,6 +13,7 @@
             [muuntaja.core :as mtj]
             [pigeon-scoops-backend.auth :as auth0]
             [pigeon-scoops-backend.db-tasks]
+            [pigeon-scoops-backend.db.datomic :as datomic]
             [pigeon-scoops-backend.db.postgres]
             [pigeon-scoops-backend.server]
             [pigeon-scoops-backend.utils :refer [init-system! load-config!]]
@@ -107,118 +109,122 @@
       (recur (make-request! :post "/v1/account" {:auth true})
              (inc attempts)))))
 
-(defn load-entities!
-  ([entities entity-key route]
-   (load-entities! entities entity-key route nil))
-  ([entities entity-key route subentity-key]
-   (->> entities
-        (map (fn [entity]
-               (->> (make-request! :post
-                                   (str "/v1/" route)
-                                   {:auth true :body entity})
-                    :body
-                    :id
-                    (hash-map :old-id ((keyword (name entity-key) "id") entity) :new-id)
-                    (#(if subentity-key (assoc % subentity-key (subentity-key entity)) %))
-                    (vector ((keyword (name entity-key) "id") entity)))))
-        (into {}))))
+(defn- entity-id [entity]
+  (some (fn [[k v]] (when (= "id" (name k)) v)) entity))
 
-(defn load-seed-data! []
-  (let [seed-map (reduce
-                  (fn [acc [entity-key route subentity-key]]
-                    (update acc entity-key load-entities! entity-key route subentity-key))
-                  (-> "dev/resources/seed.edn"
-                      (slurp)
-                      (edn/read-string))
-                  [[:grocery "groceries" :grocery/units]
-                   [:recipe "recipes" :recipe/ingredients]
-                   [:menu "menus" :menu/items]
-                   [:user-order "orders" :user-order/items]])]
-    (-> seed-map
-        (update
-         :grocery
-         (fn [groceries]
-           (update-vals
-            groceries
-            (fn [grocery]
-              (update grocery
-                      :grocery/units
-                      load-entities!
-                      :grocery-unit
-                      (str "groceries/" (:new-id grocery) "/units"))))))
-        (update
-         :recipe
-         (fn [recipes]
-           (update-vals
-            recipes
-            (fn [recipe]
-              (update recipe
-                      :recipe/ingredients
-                      (fn [ingredients]
-                        (load-entities!
-                         (map (fn [ingredient]
-                                (cond-> ingredient
-                                  (:ingredient/ingredient-grocery-id ingredient)
-                                  (update :ingredient/ingredient-grocery-id #(get-in seed-map [:grocery % :new-id]))
-                                  (:ingredient/ingredient-recipe-id ingredient)
-                                  (update :ingredient/ingredient-recipe-id #(get-in seed-map [:recipe % :new-id]))))
-                              ingredients)
-                         :ingredient
-                         (str "recipes/" (:new-id recipe) "/ingredients"))))))))
-        (update
-         :menu
-         (fn [menus]
-           (update-vals
-            menus
-            (fn [menu]
-              (update menu
-                      :menu/items
-                      (fn [menu-items]
-                        (let [item-map (load-entities!
-                                        (map (fn [menu-item]
-                                               (update menu-item :menu-item/recipe-id
-                                                       #(get-in seed-map [:recipe % :new-id])))
-                                             menu-items)
-                                        :menu-item
-                                        (str "menus/" (:new-id menu) "/items")
-                                        :menu-item/sizes)]
-                          (update-vals
-                           item-map
-                           (fn [menu-item]
-                             (update menu-item :menu-item/sizes
-                                     load-entities! :menu-item-size (str "menus/" (:new-id menu) "/items/" (:new-id menu-item) "/sizes")))))))))))
+(defn- load-entities!
+  "POSTs each entity to route after swapping any old ids it references for new
+  ones. Records old id -> new id in the ids atom and returns the entities with
+  :new-id assoc'd."
+  [ids route entities]
+  (mapv (fn [entity]
+          (let [new-id (-> (make-request! :post (str "/v1/" route)
+                                          {:auth true :body (update-vals entity #(get @ids % %))})
+                           :body
+                           :id)]
+            (swap! ids assoc (entity-id entity) new-id)
+            (assoc entity :new-id new-id)))
+        entities))
 
-        (update
-         :user-order
-         (fn [orders]
-           (update-vals
-            orders
-            (fn [order]
-              (update order
-                      :user-order/items
-                      (fn [order-items]
-                        (let [loaded-items (load-entities!
-                                            (map (fn [order-item]
-                                                   (cond-> order-item
-                                                     (:order-item/recipe-id order-item)
-                                                     (update :order-item/recipe-id #(get-in seed-map [:recipe % :new-id]))
-                                                     (:order-item/menu-item-size-id order-item)
-                                                     (assoc :order-item/menu-item-size-id (->> seed-map
-                                                                                               :menu
-                                                                                               (vals)
-                                                                                               (mapcat :menu/items)
-                                                                                               (mapcat :menu-item/sizes)
-                                                                                               (filter (comp (partial = (:order-item/menu-item-size-id order-item))
-                                                                                                             :order-item/menu-item-size-id))
-                                                                                               (first)
-                                                                                               :new-id))))
-                                                 order-items)
-                                            :order-item
-                                            (str "orders/" (:new-id order) "/items"))]
-                          (pprint (mapv #(make-request! :patch (str "/v1/orders/" (:new-id order) "/items/" (:new-id %) "/status")
-                                                        {:auth true :body {:order-item/status :status/complete}})
-                                        (vals loaded-items)))
-                          loaded-items))))))))))
+(defn- load-children!
+  "Loads the child entities of an already loaded entity, recursively.
+  children is a seq of [child-key route-suffix grandchildren]."
+  [ids route entity children]
+  (reduce (fn [entity [child-key suffix grandchildren]]
+            (let [child-route (str route "/" (:new-id entity) "/" suffix)]
+              (->> (child-key entity)
+                   (load-entities! ids child-route)
+                   (mapv #(load-children! ids child-route % grandchildren))
+                   (assoc entity child-key))))
+          entity
+          children))
+
+(def ^:private seed-plan
+  "[seed-key route children], in dependency order."
+  [[:grocery "groceries" [[:grocery/units "units"]]]
+   [:recipe "recipes" [[:recipe/ingredients "ingredients"]]]
+   [:menu "menus" [[:menu/items "items" [[:menu-item/sizes "sizes"]]]]]
+   [:user-order "orders" [[:user-order/items "items"]]]])
+
+(defn load-seed-data!
+  "Loads the seed data through the API. Every top level entity is created
+  before any children so references between them (e.g. recipe ingredients)
+  resolve. Returns a map of seed id -> new id."
+  []
+  (let [seed   (-> "dev/resources/seed.edn" (slurp) (edn/read-string))
+        ids    (atom {})
+        loaded (into {} (for [[k route] seed-plan]
+                          [k (load-entities! ids route (k seed))]))
+        loaded (reduce (fn [acc [k route children]]
+                         (update acc k (partial mapv #(load-children! ids route % children))))
+                       loaded
+                       seed-plan)]
+    (doseq [order (:user-order loaded)
+            item  (:user-order/items order)]
+      (make-request! :patch (str "/v1/orders/" (:new-id order) "/items/" (:new-id item) "/status")
+                     {:auth true :body {:order-item/status :status/complete}}))
+    @ids))
+
+(defn- seed-amount
+  "Converts a seed amount/unit pair into a datomic [qty unit-keyword] tuple."
+  [amount unit]
+  (when (and (some? amount) (some? unit))
+    [(double amount) (keyword unit)]))
+
+(defn- remove-nils [m]
+  (into {} (remove (comp nil? val)) m))
+
+(defn- seed-grocery-unit->datomic [unit]
+  (remove-nils
+   {:grocery-unit/source      (:grocery-unit/source unit)
+    :grocery-unit/unit-cost   (some-> (:grocery-unit/unit-cost unit) double)
+    :grocery-unit/unit-common (seed-amount (:grocery-unit/unit-common unit)
+                                           (:grocery-unit/unit-common-type unit))
+    :grocery-unit/unit-mass   (seed-amount (:grocery-unit/unit-mass unit)
+                                           (:grocery-unit/unit-mass-type unit))
+    :grocery-unit/unit-volume (seed-amount (:grocery-unit/unit-volume unit)
+                                           (:grocery-unit/unit-volume-type unit))}))
+
+(defn- seed-grocery->datomic [grocery]
+  (remove-nils
+   {:db/id              (:grocery/id grocery)
+    :grocery/name       (:grocery/name grocery)
+    :grocery/department (some-> (:grocery/department grocery) keyword)
+    :grocery/deleted?   (boolean (:grocery/deleted grocery))
+    :grocery/units      (mapv seed-grocery-unit->datomic (:grocery/units grocery))}))
+
+(defn- seed-ingredient->datomic [ingredient]
+  {:ingredient/ingredient (or (:ingredient/ingredient-grocery-id ingredient)
+                              (:ingredient/ingredient-recipe-id ingredient))
+   :ingredient/amount     (seed-amount (:ingredient/amount ingredient)
+                                       (:ingredient/amount-unit ingredient))})
+
+(defn- seed-recipe->datomic [recipe]
+  (remove-nils
+   {:db/id                      (:recipe/id recipe)
+    :recipe/name                (:recipe/name recipe)
+    :recipe/description         (:recipe/description recipe)
+    :recipe/mystery?            (boolean (:recipe/is-mystery recipe))
+    :recipe/mystery-description (:recipe/mystery-description recipe)
+    :recipe/amount              (seed-amount (:recipe/amount recipe)
+                                             (:recipe/amount-unit recipe))
+    :recipe/source              (:recipe/source recipe)
+    :recipe/instructions        (vec (:recipe/instructions recipe))
+    :recipe/ingredients         (mapv seed-ingredient->datomic (:recipe/ingredients recipe))}))
+
+(defn load-datomic-seed-data!
+  "Loads the groceries and recipes from the seed file into datomic in a single
+  transaction. The seed ids are used as tempids so ingredients can reference
+  groceries and recipes. Returns a map of seed id -> datomic entity id."
+  ([]
+   (load-datomic-seed-data! (-> state/system :db/datomic :conn)))
+  ([conn]
+   (let [{:keys [grocery recipe]} (-> "dev/resources/seed.edn"
+                                      (slurp)
+                                      (edn/read-string))
+         tx-data                  (concat (map seed-grocery->datomic grocery)
+                                          (map seed-recipe->datomic recipe))]
+     (:tempids @(d/transact conn tx-data)))))
 
 (defn init-app! []
   (if (.exists (io/file users-config))
@@ -273,6 +279,9 @@
   (init-app!))
 
 (comment
+  (load-datomic-seed-data!)
+  (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe :page-size 3 :page 2)
+  (into {} (partition 2 '(:foo 2 :bar 3)))
   (map #(auth0/delete-user! (:auth/auth0 state/system) (:user_id %))
        (filter #(str/starts-with? (:email %) "integration-test")
                (auth0/get-users! (:auth/auth0 state/system))))
@@ -294,34 +303,7 @@
          :grocery    "groceries"
          :user-order "orders"})))))
   (println *e)
-  (instance? clojure.lang.ISeq (map inc [1 2 3]))
-  (m/validate [:map
-               [:entity/name :string]
-               [:entity/subs [:vector
-                              [:map
-                               [:sub/since :string]
-                               [:sub/user :int]]]]]
-              {:entity/name "hi" :entity/subs [{:sub/user 1 :sub/since "2018/1/1"}]})
-  (println *e)
-  (name :foo/bar)
-  (->> "dev/resources/seed.edn"
-       (slurp)
-       (edn/read-string)
-       :menu
-       (w/postwalk
-        (fn [val]
-          (if (map? val)
-            (->> val
-                 (remove (comp (partial = :id)
-                               keyword
-                               name
-                               first))
-                 (into {}))
-            val))))
-  {:find  '(pull [*])
-   :where '(not [?entity-id (keyword "foo" "bar") true])}
   (go!)
-  (do (halt!) (go! false))
   (halt!)
   (ig-reset!)
   (ig-reset-all!))
