@@ -6,16 +6,21 @@
             [integrant.core :as ig]
             [pigeon-scoops-backend.utils :refer [retry!]]))
 
-(def loaded-schema!
+(def loaded-schema
   (-> "schema.edn"
       (io/resource)
       (slurp)
       (edn/read-string)))
 
-(def index-map (->> loaded-schema!
-                    (filter :db/index)
-                    (group-by (comp keyword namespace :db/ident))
-                    (#(update-vals % (partial map :db/ident)))))
+(def indices (->> loaded-schema
+                  (filter #(or (:db/index %) (:db/unique %)))
+                  (group-by (comp keyword namespace :db/ident))
+                  (#(update-vals % (partial map :db/ident)))))
+
+(def components (->> loaded-schema
+                     (filter :db/isComponent)
+                     (group-by (comp keyword namespace :db/ident))
+                     (#(update-vals % (partial map :db/ident)))))
 
 (defn entity-namespace [entity]
   (let [namespaces (->> entity
@@ -74,9 +79,13 @@
                          (keyword ens "id")
                          %))))))
 
+(defn extract-components
+  "Recursively extract component entities"
+  [entity])
+
 (defn insert-entity! [db-conn entity]
   (let [tmp-id "new-id"
-        entity (remove-ids entity)]
+        entity (remove-ids (d/db db-conn) entity)]
     (get-in @(d/transact
               db-conn
               [(assoc entity :db/id tmp-id)])
@@ -84,29 +93,43 @@
 
 (defn retrieve-entity! [db-conn entity & opts]
   (let [db                         (d/db db-conn)
-        {:keys [include-deleted?]} (into {} opts)
+        {:keys [include-deleted?]} (apply hash-map opts)
         entity-id                  (entity-id entity)
         entity-namespace           (entity-namespace entity)
         entity                     (d/q '[:find (pull ?entity-id [*]) .
                                           :in $ ?entity-id]
                                         db
                                         entity-id)]
-    (when (or include-deleted?
-              (not ((keyword entity-namespace "deleted?") entity)))
+    (when (and (seq (dissoc entity :db/id))
+               (or include-deleted?
+                   (not ((keyword entity-namespace "deleted?") entity))))
       (->entity-ids db entity))))
 
-(defn list-entities! [db-conn entity-key & opts]
+(defn update-entity! [db-conn entity & opts]
+  (let [db              (d/db db-conn)
+        existing-entity (apply retrieve-entity! db-conn entity opts)]))
+
+(defn list-entities! [db-conn entity-namespace & opts]
   (let [db                       (d/db db-conn)
-        {:keys [page page-size]} (apply hash-map opts)
-        index-keys               (entity-key index-map)]
-    (if (not= (count index-keys) 1)
-      (throw (ex-info (str :index-key " was not provided and " entity-key " does not have exactly 1 index")
-                      {:index-keys index-keys :entity-key entity-key}))
+        {:keys [page
+                page-size
+                include-deleted?
+                filter-preds
+                index-key]}      (apply hash-map opts)
+        index-keys               (entity-namespace indices)]
+    (if (and (not index-key)
+             (not= (count index-keys) 1))
+      (throw (ex-info (str :index-key " was not provided and " entity-namespace " does not have exactly 1 index")
+                      {:index-keys index-keys :entity-namespace entity-namespace}))
       (cond->> (d/index-pull
                 db
                 {:index    :avet
                  :selector '[*]
-                 :start    [(first index-keys)]})
+                 :start    [(or index-key (first index-keys))]})
+        (not include-deleted?)
+        (remove (keyword (name entity-namespace) "deleted?"))
+        (seq filter-preds)
+        (filter (apply every-pred filter-preds))
         (and page page-size)
         (drop (* page page-size))
         (not (nil? page-size))
@@ -115,16 +138,14 @@
         (map (partial ->entity-ids db))))))
 
 (defn delete-entity!
-  ([db-conn entity]
-   (delete-entity! db-conn entity false))
-  ([db-conn entity & opts]
-   (let [{:keys [soft?]} (into {} opts)
-         ens             (entity-namespace entity)
-         entity-id       (entity-id entity)]
-     (if soft?
-       @(d/transact db-conn [[:db/add entity-id (keyword ens "deleted?") true]])
-       @(d/transact db-conn
-                    [[:db/retractEntity entity-id]])))))
+  [db-conn entity & opts]
+  (let [{:keys [soft?]} (apply hash-map opts)
+        ens             (entity-namespace entity)
+        entity-id       (entity-id entity)]
+    (if soft?
+      @(d/transact db-conn [[:db/add entity-id (keyword ens "deleted?") true]])
+      @(d/transact db-conn
+                   [[:db/retractEntity entity-id]]))))
 
 (defmethod ig/init-key :db/datomic
   [_ {:keys [db-url connection-max-attempts connection-retry-delay-ms] :as config}]
@@ -133,7 +154,7 @@
      (d/create-database db-url)
      (assoc config :conn
             (let [conn (d/connect db-url)]
-              @(d/transact conn loaded-schema!)
+              @(d/transact conn loaded-schema)
               conn)))
    {:max-attempts connection-max-attempts
     :delay-ms     connection-retry-delay-ms}))

@@ -44,6 +44,7 @@
   :db/cardinality :db.cardinality/one
   :db/doc         "Volume of the unit, [qty, unit-type]"}
  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; recipe
  {:db/ident       :recipe/name
   :db/valueType   :db.type/string
   :db/cardinality :db.cardinality/one
@@ -65,14 +66,19 @@
   :db/valueType   :db.type/tuple
   :db/tupleTypes  [:db.type/double :db.type/keyword]
   :db/cardinality :db.cardinality/one
-  :db/doc         "Amount and unit this recipe makes"}
+  :db/doc         "Amount and unit this recipe makes, [qty, unit-type]"}
  {:db/ident       :recipe/source
   :db/valueType   :db.type/string
   :db/cardinality :db.cardinality/one
   :db/doc         "The source the recipe came from"}
+ {:db/ident       :recipe/deleted?
+  :db/valueType   :db.type/boolean
+  :db/cardinality :db.cardinality/one
+  :db/doc         "true if deleted"}
  {:db/ident       :recipe/instructions
-  :db/valueType   :db.type/string
+  :db/valueType   :db.type/ref
   :db/cardinality :db.cardinality/many
+  :db/isComponent true
   :db/doc         "Recipe instructions"}
  {:db/ident       :recipe/ingredients
   :db/valueType   :db.type/ref
@@ -80,6 +86,7 @@
   :db/isComponent true
   :db/doc         "The recipe's ingredients"}
  ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; ingredient
  {:db/ident       :ingredient/ingredient
   :db/valueType   :db.type/ref
   :db/cardinality :db.cardinality/one
@@ -88,5 +95,126 @@
   :db/valueType   :db.type/tuple
   :db/tupleTypes  [:db.type/double :db.type/keyword]
   :db/cardinality :db.cardinality/one
-  :db/doc         "Amount and unit needed of the ingredient"}]
+  :db/doc         "Amount and unit needed of the ingredient, [qty, unit-type]"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; instruction
+ {:db/ident       :instruction/text
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Text of the instruction"}
+ {:db/ident       :instruction/ordinal
+  :db/valueType   :db.type/long
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Used to order the instructions. Values may not be sequential"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; menu
+ {:db/ident       :menu/name
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Name of the menu"
+  :db/index       true}
+ {:db/ident       :menu/repeats?
+  :db/valueType   :db.type/boolean
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Whether or not this menu reopens after closing for the duration"}
+ {:db/ident       :menu/active?
+  :db/valueType   :db.type/boolean
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Whether or not this menu is active to order from"}
+ {:db/ident       :menu/duration
+  :db/valueType   :db.type/tuple
+  :db/tupleTypes  [:db.type/long :db.type/keyword]
+  :db/cardinality :db.cardinality/one
+  :db/doc         "How long the menu will stay active once activated, [length, unit-type]"}
+ {:db/ident       :menu/end-time
+  :db/valueType   :db.type/instant
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The datetime the menu will close on"
+  :db/index       true}
+ {:db/ident       :menu/deleted?
+  :db/valueType   :db.type/boolean
+  :db/cardinality :db.cardinality/one
+  :db/doc         "true if deleted"}
+ {:db/ident       :menu/items
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/many
+  :db/isComponent true
+  :db/doc         "Items on the menu"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; menu-item
+ {:db/ident       :menu-item/recipe
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The menu item's recipe"}
+ {:db/ident       :menu-item/sizes
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/many
+  :db/isComponent true
+  :db/doc         "Sizes the item is available in"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; menu-item-size
+ {:db/ident       :menu-item-size/amount
+  :db/valueType   :db.type/tuple
+  :db/tupleTypes  [:db.type/double :db.type/keyword]
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The size of the menu item, [qty, unit-type]"}
+ {:db/ident       :menu-item-size/available-quantity
+  :db/valueType   :db.type/long
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The quantity of items in this size"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; user-order
+ {:db/ident       :user-order/note
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Notes on the order"}
+ {:db/ident       :user-order/user
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The user that made the order"
+  :db/index       true}
+ {:db/ident       :user-order/created-at
+  :db/valueType   :db.type/instant
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Timestamp when the order was created"
+  :db/index       true}
+ {:db/ident       :user-order/deleted?
+  :db/valueType   :db.type/boolean
+  :db/cardinality :db.cardinality/one
+  :db/doc         "true if deleted"}
+ {:db/ident       :user-order/items
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/many
+  :db/isComponent true
+  :db/doc         "Items ordered"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; order-item
+ {:db/ident       :order-item/recipe
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Recipe ordered"}
+ {:db/ident       :order-item/status
+  :db/valueType   :db.type/keyword
+  :db/cardinality :db.cardinality/one
+  :db/doc         "Production status of the order item"}
+ {:db/ident       :order-item/amount
+  :db/valueType   :db.type/tuple
+  :db/tupleTypes  [:db.type/double :db.type/keyword]
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The amount ordered, [qty, unit-type]"}
+ {:db/ident       :order-item/menu-item-size
+  :db/valueType   :db.type/ref
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The item size being ordered"}
+ ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+ ;; account
+ {:db/ident       :account/auth-id
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/unique      :db.unique/identity
+  :db/doc         "ID from the auth provider"}
+ {:db/ident       :account/name
+  :db/valueType   :db.type/string
+  :db/cardinality :db.cardinality/one
+  :db/doc         "The account's name"}]
 

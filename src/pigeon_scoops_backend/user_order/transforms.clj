@@ -10,4 +10,4 @@
          (apply max-key #(- (.indexOf status %))))))
 
 (defn can-submit? [available-quantity qty]
-  (or (neg? available-quantity) (>= available-quantity qty)))
+  (or (nil? available-quantity) (neg? available-quantity) (>= available-quantity qty)))
