@@ -1,9 +1,9 @@
-(ns pigeon-scoops-backend.user-order.db.sql
+(ns pigeon-scoops-backend.user-order.db
   (:require [honey.sql :as hsql]
             [honey.sql.helpers :as h]
             [next.jdbc :as jdbc]
             [next.jdbc.sql :as sql]
-            [pigeon-scoops-backend.menu.db.sql :as menu-db]
+            [pigeon-scoops-backend.menu.db :as menu-db]
             [pigeon-scoops-backend.units.common :refer [reduce-amounts]]
             [pigeon-scoops-backend.user-order.transforms :refer [infer-order-status]]
             [pigeon-scoops-backend.utils :refer [apply-db-str->keyword

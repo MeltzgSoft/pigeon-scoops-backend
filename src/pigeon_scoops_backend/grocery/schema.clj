@@ -11,7 +11,8 @@
 
 (def grocery-unit
   [:map
-   [:grocery-unit/id :int]
+   [:grocery-unit/id :uuid]
+   [:grocery-unit/grocery-id :uuid]
    [:grocery-unit/source :string]
    [:grocery-unit/unit-cost :double]
    [:grocery-unit/unit-mass {:optional true} [:double {:min 0}]]
@@ -24,7 +25,7 @@
 
 (def grocery
   [:map
-   [:grocery/id :int]
+   [:grocery/id :uuid]
    [:grocery/name :string]
    [:grocery/department departments-enum]
    [:grocery/units {:optional true} [:vector grocery-unit]]

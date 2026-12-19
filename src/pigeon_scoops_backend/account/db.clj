@@ -1,4 +1,4 @@
-(ns pigeon-scoops-backend.account.db.sql
+(ns pigeon-scoops-backend.account.db
   (:require [next.jdbc.sql :as sql]))
 
 (defn find-all-accounts! [db]

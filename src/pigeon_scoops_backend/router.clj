@@ -63,7 +63,7 @@
      [openapi-docs
       ["/v1"
        {:openapi {:security [{"auth" []}]}}
-       grocery/routes
+       (grocery/routes env)
        (recipe/routes env)
        (menu/routes env)
        (user-order/routes env)

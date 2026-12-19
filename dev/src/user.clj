@@ -4,6 +4,7 @@
             [clojure.java.io :as io]
             [clojure.pprint :refer [pprint]]
             [clojure.string :as str]
+            [clojure.walk :as w]
             [datomic.api :as d]
             [integrant.core :as ig]
             [integrant.repl :as ig-repl]
@@ -13,7 +14,6 @@
             [pigeon-scoops-backend.auth :as auth0]
             [pigeon-scoops-backend.db-tasks]
             [pigeon-scoops-backend.db.postgres]
-            [pigeon-scoops-backend.grocery.db.datomic :as gdb]
             [pigeon-scoops-backend.server]
             [pigeon-scoops-backend.utils :refer [init-system! load-config!]]
             [ring.mock.request :as mock])
@@ -321,6 +321,23 @@
   (gdb/find-all-groceries! (-> state/system :db/datomic :conn) true)
   (gdb/delete-grocery! (-> state/system :db/datomic :conn) 17592186045420)
   (println *e)
+  (name :foo/bar)
+  (->> "dev/resources/seed.edn"
+       (slurp)
+       (edn/read-string)
+       :menu
+       (w/postwalk
+        (fn [val]
+          (if (map? val)
+            (->> val
+                 (remove (comp (partial = :id)
+                               keyword
+                               name
+                               first))
+                 (into {}))
+            val))))
+  {:find  '(pull [*])
+   :where '(not [?entity-id (keyword "foo" "bar") true])}
   (go!)
   (do (halt!) (go! false))
   (halt!)

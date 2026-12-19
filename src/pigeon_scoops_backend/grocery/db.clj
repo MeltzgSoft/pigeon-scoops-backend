@@ -1,4 +1,4 @@
-(ns pigeon-scoops-backend.grocery.db.sql
+(ns pigeon-scoops-backend.grocery.db
   (:require [next.jdbc :as jdbc]
             [next.jdbc.sql :as sql]
             [pigeon-scoops-backend.utils :refer [apply-db-str->keyword

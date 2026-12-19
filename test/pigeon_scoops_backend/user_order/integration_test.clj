@@ -2,7 +2,7 @@
   (:require [clojure.test :refer [are deftest is testing use-fixtures]]
             [integrant.repl.state :as state]
             [pigeon-scoops-backend.test-system :as ts]
-            [pigeon-scoops-backend.user-order.db.sql :as order-db]
+            [pigeon-scoops-backend.user-order.db :as order-db]
             [pigeon-scoops-backend.user-order.schema :refer [status terminal?]]))
 
 (use-fixtures :once ts/system-fixture (ts/make-account-fixture) (ts/make-roles-fixture [:manage-recipes :manage-orders :manage-menus :manage-production :manage-groceries] [:manage-recipes :manage-orders :manage-menus]))
