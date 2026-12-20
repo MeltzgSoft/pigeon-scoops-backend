@@ -5,7 +5,7 @@
             [pigeon-scoops-backend.user-order.db :as order-db]
             [pigeon-scoops-backend.user-order.schema :refer [status terminal?]]))
 
-(use-fixtures :once ts/system-fixture (ts/make-account-fixture) (ts/make-roles-fixture [:manage-recipes :manage-orders :manage-menus :manage-production] [:manage-recipes :manage-orders :manage-menus]))
+(use-fixtures :once ts/system-fixture (ts/make-account-fixture) (ts/make-roles-fixture [:manage-recipes :manage-orders :manage-menus :manage-production :manage-groceries] [:manage-recipes :manage-orders :manage-menus]))
 
 (def order
   {:user-order/note "my order"})
@@ -33,6 +33,28 @@
    :menu/active        true
    :menu/duration      3
    :menu/duration-type :duration/month})
+
+(defn- fetch-order
+  ([order-id]
+   (fetch-order order-id false))
+  ([order-id use-other-user?]
+   (ts/fetch (str "/v1/orders/" order-id) {:use-other-user use-other-user?})))
+
+(defn- fetch-order-item
+  ([order-id order-item-id]
+   (fetch-order-item order-id order-item-id false))
+  ([order-id order-item-id use-other-user?]
+   (ts/find-by :order-item/id order-item-id (:user-order/items (fetch-order order-id use-other-user?)))))
+
+(defn- item-status [order-id order-item-id]
+  (:order-item/status (fetch-order-item order-id order-item-id)))
+
+(defn- available-quantity [menu-id menu-item-size-id]
+  (->> (ts/fetch (str "/v1/menus/" menu-id))
+       :menu/items
+       (mapcat :menu-item/sizes)
+       (ts/find-by :menu-item-size/id menu-item-size-id)
+       :menu-item-size/available-quantity))
 
 (deftest orders-list-test
   (let [recipe-id      (get-in (ts/test-endpoint :post "/v1/recipes" {:use-auth? true :body recipe}) [:body :id])
@@ -108,43 +130,72 @@
                                   [:body :id])]
     (testing "create order"
       (let [{:keys [body]} (ts/test-endpoint :post "/v1/orders" {:use-auth? true :body order})]
-        (reset! order-id (:id body))))
+        (reset! order-id (:id body))
+        (let [created (fetch-order @order-id)]
+          (is (= @order-id (:user-order/id created)))
+          (is (= (:user-order/note order) (:user-order/note created)))
+          (is (= (:uid (first @ts/test-users)) (:user-order/user-id created)))
+          (is (empty? (:user-order/items created))))))
     (testing "update order"
-      (ts/test-endpoint :put (str "/v1/orders/" @order-id) {:use-auth? true :body updated-order}))
+      (ts/test-endpoint :put (str "/v1/orders/" @order-id) {:use-auth? true :body updated-order})
+      (is (= (:user-order/note updated-order) (:user-order/note (fetch-order @order-id)))))
     (testing "create order-item"
       (let [{:keys [body]} (ts/test-endpoint :post (str "/v1/orders/" @order-id "/items")
                                              {:use-auth? true :body (assoc order-item :order-item/recipe-id recipe-id)})]
-        (reset! order-item-id (:id body))))
+        (reset! order-item-id (:id body))
+        (is (ts/subset? {:order-item/id          @order-item-id
+                         :order-item/order-id    @order-id
+                         :order-item/recipe-id   recipe-id
+                         :order-item/status      "status/draft"
+                         :order-item/amount      1.0
+                         :order-item/amount-unit "volume/qt"}
+                        (fetch-order-item @order-id @order-item-id)))))
     (testing "production manager can create order-item for recipe not in an active menu"
-      (ts/test-endpoint :post (str "/v1/orders/" @order-id "/items")
-                        {:use-auth? true :body (assoc order-item :order-item/recipe-id other-recipe-id)}))
+      (let [{:keys [body]} (ts/test-endpoint :post (str "/v1/orders/" @order-id "/items")
+                                             {:use-auth? true :body (assoc order-item :order-item/recipe-id other-recipe-id)})]
+        (is (= other-recipe-id (:order-item/recipe-id (fetch-order-item @order-id (:id body)))))))
     (testing "production manager can create order-item for an invalid size"
-      (ts/test-endpoint :post (str "/v1/orders/" @order-id "/items")
-                        {:use-auth? true :body (assoc order-item :order-item/recipe-id recipe-id :order-item/amount-unit :volume/c)}))
+      (let [{:keys [body]} (ts/test-endpoint :post (str "/v1/orders/" @order-id "/items")
+                                             {:use-auth? true :body (assoc order-item :order-item/recipe-id recipe-id :order-item/amount-unit :volume/c)})]
+        (is (= "volume/c" (:order-item/amount-unit (fetch-order-item @order-id (:id body)))))))
+    (testing "order contains all created items"
+      (is (= 3 (count (:user-order/items (fetch-order @order-id))))))
     (testing "update order-item"
       (ts/test-endpoint :patch (str "/v1/orders/" @order-id "/items/" @order-item-id)
                         {:use-auth?       true :body (assoc updated-order-item
                                                       :order-item/recipe-id recipe-id)
-                         :expected-status 204}))
+                         :expected-status 204})
+      (is (ts/subset? {:order-item/recipe-id   recipe-id
+                       :order-item/amount      3.0
+                       :order-item/amount-unit "volume/qt"}
+                      (fetch-order-item @order-id @order-item-id))))
     (testing "production manager can update order-item for recipe not in an active menu"
       (ts/test-endpoint :patch (str "/v1/orders/" @order-id "/items/" @order-item-id)
                         {:use-auth?       true :body (assoc order-item
                                                       :order-item/recipe-id other-recipe-id)
-                         :expected-status 204}))
+                         :expected-status 204})
+      (is (ts/subset? {:order-item/recipe-id other-recipe-id
+                       :order-item/amount    1.0}
+                      (fetch-order-item @order-id @order-item-id))))
     (testing "production manager can update order-item for an invalid size"
       (ts/test-endpoint :patch (str "/v1/orders/" @order-id "/items/" @order-item-id)
                         {:use-auth?       true :body (assoc order-item
                                                       :order-item/recipe-id recipe-id
                                                       :order-item/amount-unit :volume/c)
-                         :expected-status 204}))
+                         :expected-status 204})
+      (is (ts/subset? {:order-item/recipe-id   recipe-id
+                       :order-item/amount-unit "volume/c"}
+                      (fetch-order-item @order-id @order-item-id))))
     (testing "update order-item status"
       (ts/test-endpoint :patch (str "/v1/orders/" @order-id "/items/" @order-item-id "/status")
                         {:use-auth?       true :body {:order-item/status :status/complete}
-                         :expected-status 204}))
+                         :expected-status 204})
+      (is (= "status/complete" (item-status @order-id @order-item-id))))
     (testing "cannot delete orders with items"
       (ts/test-endpoint :delete (str "/v1/orders/" @order-id)
                         {:use-auth?       true
-                         :expected-status 400}))
+                         :expected-status 400})
+      (is (some? (ts/find-by :user-order/id @order-id (ts/fetch "/v1/orders")))))
     (testing "can delete orders with no items"
       (->> (ts/test-endpoint :get (str "/v1/orders/" @order-id) {:use-auth? true})
            :body
@@ -157,8 +208,10 @@
                         (ts/test-endpoint :delete (str "/v1/orders/" @order-id "/items/" item-id)
                                           {:use-auth? true})))))
            (dorun))
+      (is (empty? (:user-order/items (fetch-order @order-id))))
       (ts/test-endpoint :delete (str "/v1/orders/" @order-id)
-                        {:use-auth? true}))
+                        {:use-auth? true})
+      (is (nil? (ts/find-by :user-order/id @order-id (ts/fetch "/v1/orders")))))
     (let [{:keys [body]} (ts/test-endpoint :post "/v1/orders" {:use-auth? true :use-other-user true :body order})
           order-id       (:id body)
           order-item-id  (atom nil)]
@@ -171,6 +224,10 @@
               {order-body :body} (ts/test-endpoint :get (str "/v1/orders/" order-id)
                                                    {:use-auth? true :use-other-user true})]
           (reset! order-item-id (:id body))
+          (is (ts/subset? {:order-item/recipe-id         recipe-id
+                           :order-item/menu-item-size-id menu-item-size-id
+                           :order-item/status            "status/draft"}
+                          (ts/find-by :order-item/id @order-item-id (:user-order/items order-body))))
           (is (= (-> order-body
                      :user-order/items
                      (first)
@@ -181,58 +238,138 @@
                           {:use-auth?       true
                            :use-other-user  true
                            :expected-status 400
-                           :body            (assoc order-item :order-item/recipe-id other-recipe-id)}))
+                           :body            (assoc order-item :order-item/recipe-id other-recipe-id)})
+        (is (= 1 (count (:user-order/items (fetch-order order-id true))))))
       (testing "other user cannot create order-item for an invalid size"
         (ts/test-endpoint :post (str "/v1/orders/" order-id "/items")
                           {:use-auth?       true
                            :use-other-user  true
                            :expected-status 400
-                           :body            (assoc order-item :order-item/recipe-id recipe-id :order-item/amount-unit :volume/c)}))
+                           :body            (assoc order-item :order-item/recipe-id recipe-id :order-item/amount-unit :volume/c)})
+        (is (= 1 (count (:user-order/items (fetch-order order-id true))))))
       (testing "other user cannot update order-item for recipe not in an active menu"
         (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id)
                           {:use-auth?       true :use-other-user true :body (assoc order-item
                                                                              :order-item/recipe-id other-recipe-id)
-                           :expected-status 400}))
+                           :expected-status 400})
+        (is (= recipe-id (:order-item/recipe-id (fetch-order-item order-id @order-item-id true)))))
       (testing "other user cannot update order-item for an invalid size"
         (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id)
                           {:use-auth?       true :use-other-user true :body (assoc order-item
                                                                              :order-item/recipe-id recipe-id
                                                                              :order-item/amount-unit :volume/c)
-                           :expected-status 400}))
+                           :expected-status 400})
+        (is (= "volume/qt" (:order-item/amount-unit (fetch-order-item order-id @order-item-id true)))))
       (testing "non production manager can't move items into in progress/completed"
         (doseq [status [:status/in-progress :status/complete]]
           (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id "/status")
                             {:use-auth?       true :use-other-user true :body {:order-item/status status}
-                             :expected-status 401})))
+                             :expected-status 401})
+          (is (= "status/draft" (item-status order-id @order-item-id)))))
       (testing "non production manager can't change the status of items that are in progress, completed or canceled"
         (doseq [status [:status/canceled :status/complete :status/in-progress]]
           (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id "/status")
                             {:use-auth? true :expected-status 204 :body {:order-item/status status}})
+          (is (= (ts/kw->str status) (item-status order-id @order-item-id)))
           (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id "/status")
                             {:use-auth?       true :use-other-user true :body {:order-item/status :status/draft}
-                             :expected-status 401})))
+                             :expected-status 401})
+          (is (= (ts/kw->str status) (item-status order-id @order-item-id)))))
       (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id "/status")
                         {:use-auth? true :expected-status 204 :body {:order-item/status :status/draft}})
       (testing "non production manager can change the status of items that are not in progress, completed or canceled"
         (doseq [status [:status/submitted :status/draft :status/canceled]]
           (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" @order-item-id "/status")
                             {:use-auth?       true :use-other-user true :body {:order-item/status status}
-                             :expected-status 204}))))
-    (testing "retrieve order bom"
-      (ts/test-endpoint :get (str "/v1/orders/" @order-id "/bom")
-                        {:use-auth? true}))
+                             :expected-status 204})
+          (is (= (ts/kw->str status) (item-status order-id @order-item-id))))))
     (testing "can only delete order item that are not in a terminal state"
       (mapv #(let [order-item-id (-> (ts/test-endpoint :post (str "/v1/orders/" @order-id "/items")
                                                        {:use-auth? true :body (assoc order-item :order-item/recipe-id recipe-id)})
                                      :body
                                      :id)]
-               (println "TERMINAL" % (terminal? %))
                (ts/test-endpoint :patch (str "/v1/orders/" @order-id "/items/" order-item-id "/status")
                                  {:use-auth? true :expected-status 204 :body {:order-item/status %}})
                (ts/test-endpoint :delete (str "/v1/orders/" @order-id "/items/" order-item-id)
                                  {:use-auth?       true                       :body {:order-item/id order-item-id}
-                                  :expected-status (if (terminal? %) 400 204)}))
+                                  :expected-status (if (terminal? %) 400 204)})
+               (is (= (boolean (terminal? %))
+                      (some? (fetch-order-item @order-id order-item-id)))
+                   (str "item in " % " should " (when-not (terminal? %) "not ") "remain after delete")))
             status))))
+
+(deftest order-bom-test
+  ;; base (1000 g)       = 200 g sugar + 1.5 c cream
+  ;; ice cream (1000 g)  = 0.5 kg base + 100 g sugar
+  ;; order: 2000 g ice cream + 1 kg base
+  ;;   ice cream x2 -> 1 kg base + 200 g sugar
+  ;;   base x1 (from ice cream) -> 200 g sugar + 1.5 c cream
+  ;;   base x1 (ordered)        -> 200 g sugar + 1.5 c cream
+  ;;   total                    -> 600 g sugar + 3 c cream
+  (let [create!       (fn [uri body] (get-in (ts/test-endpoint :post uri {:use-auth? true :body body}) [:body :id]))
+        sugar-id      (create! "/v1/groceries" {:grocery/name "sugar" :grocery/department :department/grocery})
+        cream-id      (create! "/v1/groceries" {:grocery/name "cream" :grocery/department :department/dairy})
+        sugar-unit-id (create! (str "/v1/groceries/" sugar-id "/units")
+                               {:grocery-unit/source         "store"
+                                :grocery-unit/unit-cost      2.5
+                                :grocery-unit/unit-mass      250
+                                :grocery-unit/unit-mass-type :mass/g})
+        cream-unit-id (create! (str "/v1/groceries/" cream-id "/units")
+                               {:grocery-unit/source           "store"
+                                :grocery-unit/unit-cost        4.0
+                                :grocery-unit/unit-volume      1
+                                :grocery-unit/unit-volume-type :volume/qt})
+        base-id       (create! "/v1/recipes" (assoc recipe :recipe/name "base" :recipe/amount 1000 :recipe/amount-unit :mass/g))
+        ice-cream-id  (create! "/v1/recipes" (assoc recipe :recipe/name "ice cream" :recipe/amount 1000 :recipe/amount-unit :mass/g))
+        _             (doseq [[recipe-id ingredient] [[base-id {:ingredient/ingredient-grocery-id sugar-id
+                                                                :ingredient/amount                200
+                                                                :ingredient/amount-unit           :mass/g}]
+                                                      [base-id {:ingredient/ingredient-grocery-id cream-id
+                                                                :ingredient/amount                1.5
+                                                                :ingredient/amount-unit           :volume/c}]
+                                                      [ice-cream-id {:ingredient/ingredient-recipe-id base-id
+                                                                     :ingredient/amount               0.5
+                                                                     :ingredient/amount-unit          :mass/kg}]
+                                                      [ice-cream-id {:ingredient/ingredient-grocery-id sugar-id
+                                                                     :ingredient/amount                100
+                                                                     :ingredient/amount-unit           :mass/g}]]]
+                        (create! (str "/v1/recipes/" recipe-id "/ingredients") ingredient))
+        order-id      (create! "/v1/orders" order)]
+    (testing "empty order has an empty bom"
+      (is (= [] (ts/fetch (str "/v1/orders/" order-id "/bom")))))
+    (create! (str "/v1/orders/" order-id "/items")
+             {:order-item/recipe-id ice-cream-id :order-item/amount 2000 :order-item/amount-unit :mass/g})
+    (create! (str "/v1/orders/" order-id "/items")
+             {:order-item/recipe-id base-id :order-item/amount 1 :order-item/amount-unit :mass/kg})
+    (testing "bom combines grocery ingredients across items and nested recipes"
+      (let [bom   (ts/fetch (str "/v1/orders/" order-id "/bom"))
+            sugar (ts/find-by :grocery/id sugar-id bom)
+            cream (ts/find-by :grocery/id cream-id bom)]
+        (is (= 2 (count bom)))
+        (testing "sugar"
+          (is (ts/subset? {:grocery/name          "sugar"
+                           :grocery/department    "department/grocery"
+                           :grocery/required-unit "mass/g"
+                           :grocery/purchase-unit "mass/g"}
+                          sugar))
+          (is (ts/approx= 600 (:grocery/required-amount sugar)))
+          ;; three 250 g bags
+          (is (ts/approx= 750 (:grocery/purchase-amount sugar)))
+          (is (ts/approx= 0.2 (:grocery/waste-ratio sugar)))
+          (is (= [[sugar-unit-id 3]]
+                 (map (juxt :grocery-unit/id :grocery-unit/quantity) (:grocery/units sugar)))))
+        (testing "cream"
+          (is (ts/subset? {:grocery/name          "cream"
+                           :grocery/department    "department/dairy"
+                           :grocery/required-unit "volume/c"
+                           :grocery/purchase-unit "volume/qt"}
+                          cream))
+          (is (ts/approx= 3 (:grocery/required-amount cream)))
+          ;; one quart carton
+          (is (ts/approx= 1 (:grocery/purchase-amount cream)))
+          (is (ts/approx= 0.25 (:grocery/waste-ratio cream)))
+          (is (= [[cream-unit-id 1]]
+                 (map (juxt :grocery-unit/id :grocery-unit/quantity) (:grocery/units cream)))))))))
 
 (deftest bulk-status-update-test
   (let [db             (:db/postgres state/system)
@@ -407,29 +544,37 @@
         (reset! order-item-id-1 (:id body)))
       (let [{:keys [body]} (ts/test-endpoint :post (str "/v1/orders/" order-id-2 "/items")
                                              {:use-auth? true :use-other-user true :body order-item-body})]
-        (reset! order-item-id-2 (:id body))))
+        (reset! order-item-id-2 (:id body)))
+      (is (= 2 (available-quantity menu-id menu-item-size-id))))
     (testing "submitting first order item decrements available quantity"
       (ts/test-endpoint :patch (str "/v1/orders/" order-id-1 "/items/" @order-item-id-1 "/status")
-                        {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}}))
+                        {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})
+      (is (= "status/submitted" (item-status order-id-1 @order-item-id-1)))
+      (is (= 1 (available-quantity menu-id menu-item-size-id))))
     (testing "submitting second order item decrements available quantity to zero"
       (ts/test-endpoint :patch (str "/v1/orders/" order-id-2 "/items/" @order-item-id-2 "/status")
-                        {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}}))
+                        {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})
+      (is (= 0 (available-quantity menu-id menu-item-size-id))))
     (testing "third order item cannot be submitted when available quantity is exhausted"
       (let [order-id-3      (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :use-other-user true :body order}) [:body :id])
             order-item-id-3 (get-in (ts/test-endpoint :post (str "/v1/orders/" order-id-3 "/items")
                                                       {:use-auth? true :use-other-user true :body order-item-body})
                                     [:body :id])]
         (ts/test-endpoint :patch (str "/v1/orders/" order-id-3 "/items/" order-item-id-3 "/status")
-                          {:use-auth? true :use-other-user true :expected-status 400 :body {:order-item/status :status/submitted}})))
+                          {:use-auth? true :use-other-user true :expected-status 400 :body {:order-item/status :status/submitted}})
+        (is (= "status/draft" (item-status order-id-3 order-item-id-3)))
+        (is (= 0 (available-quantity menu-id menu-item-size-id)))))
     (testing "reverting a submitted order item to draft restores available quantity"
       (ts/test-endpoint :patch (str "/v1/orders/" order-id-1 "/items/" @order-item-id-1 "/status")
                         {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/draft}})
+      (is (= 1 (available-quantity menu-id menu-item-size-id)))
       (let [order-id-4      (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :use-other-user true :body order}) [:body :id])
             order-item-id-4 (get-in (ts/test-endpoint :post (str "/v1/orders/" order-id-4 "/items")
                                                       {:use-auth? true :use-other-user true :body order-item-body})
                                     [:body :id])]
         (ts/test-endpoint :patch (str "/v1/orders/" order-id-4 "/items/" order-item-id-4 "/status")
-                          {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})))
+                          {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})
+        (is (= 0 (available-quantity menu-id menu-item-size-id)))))
     (testing "deleting a submitted order item restores available quantity"
       (let [order-id-5      (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :use-other-user true :body order}) [:body :id])
             order-item-id-5 (get-in (ts/test-endpoint :post (str "/v1/orders/" order-id-5 "/items")
@@ -439,8 +584,11 @@
                           {:use-auth? true :use-other-user true :expected-status 400 :body {:order-item/status :status/submitted}})
         (ts/test-endpoint :delete (str "/v1/orders/" order-id-2 "/items/" @order-item-id-2)
                           {:use-auth? true :use-other-user true})
+        (is (nil? (fetch-order-item order-id-2 @order-item-id-2)))
+        (is (= 1 (available-quantity menu-id menu-item-size-id)))
         (ts/test-endpoint :patch (str "/v1/orders/" order-id-5 "/items/" order-item-id-5 "/status")
-                          {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})))
+                          {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})
+        (is (= 0 (available-quantity menu-id menu-item-size-id)))))
     (testing "negative available-quantity means unlimited; submission always succeeds"
       (let [unlimited-size-id   (get-in (ts/test-endpoint :post (str "/v1/menus/" menu-id "/items/" menu-item-id "/sizes")
                                                           {:use-auth? true :body {:menu-item-size/amount             1
@@ -455,5 +603,6 @@
                                               {:use-auth? true :use-other-user true :body unlimited-item-body})
                             [:body :id])]
             (ts/test-endpoint :patch (str "/v1/orders/" oid "/items/" iid "/status")
-                              {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})))))))
+                              {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})))
+        (is (= -1 (available-quantity menu-id unlimited-size-id)))))))
 

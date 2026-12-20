@@ -97,6 +97,34 @@
      (is (= expected-status (:status response)))
      response)))
 
+(defn fetch
+  "GETs `uri` with auth (by default) and returns the decoded body."
+  ([uri]
+   (fetch uri nil))
+  ([uri opts]
+   (:body (test-endpoint :get uri (merge {:use-auth? true} opts)))))
+
+(defn kw->str
+  "Keywords are serialized to JSON as \"namespace/name\" strings."
+  [k]
+  (if-let [ns (namespace k)]
+    (str ns "/" (name k))
+    (name k)))
+
+(defn subset?
+  "True when every key in `expected` maps to the same value in `actual`."
+  [expected actual]
+  (= expected (select-keys actual (keys expected))))
+
+(defn find-by
+  "Finds the first map in `coll` whose `k` (a UUID string in JSON) equals `id`."
+  [k id coll]
+  (first (filter #(= (str id) (str (get % k))) coll)))
+
+(defn approx= [a b]
+  (let [a (double a) b (double b)]
+    (<= (Math/abs (- a b)) (* 1e-9 (max 1.0 (Math/abs a) (Math/abs b))))))
+
 (defn port-available? [port]
   (try
     (let [^String host  "localhost"
