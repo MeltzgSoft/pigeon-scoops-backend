@@ -4,12 +4,9 @@
             [clojure.java.io :as io]
             [clojure.pprint :refer [pprint]]
             [clojure.string :as str]
-            [clojure.walk :as w]
-            [datomic.api :as d]
             [integrant.core :as ig]
             [integrant.repl :as ig-repl]
             [integrant.repl.state :as state]
-            [malli.core :as m]
             [muuntaja.core :as mtj]
             [pigeon-scoops-backend.auth :as auth0]
             [pigeon-scoops-backend.db-tasks]
@@ -185,20 +182,26 @@
     :grocery-unit/unit-volume (seed-amount (:grocery-unit/unit-volume unit)
                                            (:grocery-unit/unit-volume-type unit))}))
 
-(defn- seed-grocery->datomic [grocery]
+(defn- seed-inst [s]
+  (some-> s (java.time.Instant/parse) (java.util.Date/from)))
+
+(defn- seed-ref
+  "Resolves a seed id to the entity id it was inserted as."
+  [ids seed-id]
+  (when (some? seed-id)
+    (or (get ids seed-id)
+        (throw (ex-info "Seed id referenced before it was inserted" {:seed-id seed-id})))))
+
+(defn- seed-grocery->datomic [_ids grocery]
   (remove-nils
-   {:db/id              (:grocery/id grocery)
-    :grocery/name       (:grocery/name grocery)
+   {:grocery/name       (:grocery/name grocery)
     :grocery/department (some-> (:grocery/department grocery) keyword)
     :grocery/deleted?   (boolean (:grocery/deleted grocery))
     :grocery/units      (mapv seed-grocery-unit->datomic (:grocery/units grocery))}))
 
-(defn- seed-inst [s]
-  (some-> s (java.time.Instant/parse) (java.util.Date/from)))
-
-(defn- seed-ingredient->datomic [ingredient]
-  {:ingredient/ingredient (or (:ingredient/ingredient-grocery-id ingredient)
-                              (:ingredient/ingredient-recipe-id ingredient))
+(defn- seed-ingredient->datomic [ids ingredient]
+  {:ingredient/ingredient (seed-ref ids (or (:ingredient/ingredient-grocery-id ingredient)
+                                            (:ingredient/ingredient-recipe-id ingredient)))
    :ingredient/amount     (seed-amount (:ingredient/amount ingredient)
                                        (:ingredient/amount-unit ingredient))})
 
@@ -209,10 +212,9 @@
                         :instruction/text    text}))
         instructions))
 
-(defn- seed-recipe->datomic [recipe]
+(defn- seed-recipe->datomic [ids recipe]
   (remove-nils
-   {:db/id                      (:recipe/id recipe)
-    :recipe/name                (:recipe/name recipe)
+   {:recipe/name                (:recipe/name recipe)
     :recipe/description         (:recipe/description recipe)
     :recipe/mystery?            (boolean (:recipe/is-mystery recipe))
     :recipe/mystery-description (:recipe/mystery-description recipe)
@@ -221,75 +223,125 @@
     :recipe/source              (:recipe/source recipe)
     :recipe/deleted?            (boolean (:recipe/deleted recipe))
     :recipe/instructions        (seed-instructions->datomic (:recipe/instructions recipe))
-    :recipe/ingredients         (mapv seed-ingredient->datomic (:recipe/ingredients recipe))}))
+    :recipe/ingredients         (mapv (partial seed-ingredient->datomic ids) (:recipe/ingredients recipe))}))
 
 (defn- seed-menu-item-size->datomic [size]
   (remove-nils
-   {:db/id                             (:menu-item-size/id size)
-    :menu-item-size/amount             (seed-amount (:menu-item-size/amount size)
+   {:menu-item-size/amount             (seed-amount (:menu-item-size/amount size)
                                                     (:menu-item-size/amount-unit size))
     :menu-item-size/available-quantity (some-> (:menu-item-size/available-quantity size) long)}))
 
-(defn- seed-menu-item->datomic [item]
-  {:menu-item/recipe (:menu-item/recipe-id item)
+(defn- seed-menu-item->datomic [ids item]
+  {:menu-item/recipe (seed-ref ids (:menu-item/recipe-id item))
    :menu-item/sizes  (mapv seed-menu-item-size->datomic (:menu-item/sizes item))})
 
-(defn- seed-menu->datomic [menu]
+(defn- seed-menu->datomic [ids menu]
   (remove-nils
-   {:db/id         (:menu/id menu)
-    :menu/name     (:menu/name menu)
+   {:menu/name     (:menu/name menu)
     :menu/repeats? (boolean (:menu/repeats menu))
     :menu/active?  (boolean (:menu/active menu))
     :menu/duration (when (and (:menu/duration menu) (:menu/duration-type menu))
                      [(long (:menu/duration menu)) (keyword (:menu/duration-type menu))])
     :menu/end-time (seed-inst (:menu/end-time menu))
     :menu/deleted? (boolean (:menu/deleted menu))
-    :menu/items    (mapv seed-menu-item->datomic (:menu/items menu))}))
+    :menu/items    (mapv (partial seed-menu-item->datomic ids) (:menu/items menu))}))
 
-(defn- seed-account->datomic
-  "The seed has no accounts, so one is made per user referenced by an order.
-  auth-id is unique, so this upserts if the account already exists."
-  [user-id]
-  {:db/id           user-id
-   :account/auth-id user-id})
-
-(defn- seed-order-item->datomic [item]
+(defn- seed-order-item->datomic [ids item]
   (remove-nils
-   {:order-item/recipe         (:order-item/recipe-id item)
+   {:order-item/recipe         (seed-ref ids (:order-item/recipe-id item))
     :order-item/status         (some-> (:order-item/status item) keyword)
     :order-item/amount         (seed-amount (:order-item/amount item)
                                             (:order-item/amount-unit item))
-    :order-item/menu-item-size (:order-item/menu-item-size-id item)}))
+    :order-item/menu-item-size (seed-ref ids (:order-item/menu-item-size-id item))}))
 
-(defn- seed-order->datomic [order]
+(defn- seed-order->datomic
+  "Orders are given to account-id, not the seed's user, which won't exist in
+  this environment."
+  [account-id ids order]
   (remove-nils
-   {:db/id                 (:user-order/id order)
-    :user-order/note       (:user-order/note order)
-    :user-order/user       (:user-order/user-id order)
+   {:user-order/note       (:user-order/note order)
+    :user-order/user       account-id
     :user-order/created-at (seed-inst (:user-order/created-at order))
     :user-order/deleted?   (boolean (:user-order/deleted order))
-    :user-order/items      (mapv seed-order-item->datomic (:user-order/items order))}))
+    :user-order/items      (mapv (partial seed-order-item->datomic ids) (:user-order/items order))}))
+
+(defn- recipe-dependency-order
+  "Orders recipes so each one comes after the recipes it uses as ingredients."
+  [recipes]
+  (let [deps #(set (keep :ingredient/ingredient-recipe-id (:recipe/ingredients %)))]
+    (loop [remaining recipes
+           inserted  #{}
+           ordered   []]
+      (if (empty? remaining)
+        ordered
+        (let [{ready true blocked false} (group-by #(every? inserted (deps %)) remaining)]
+          (when (empty? ready)
+            (throw (ex-info "Recipe ingredients reference a cycle or a recipe not in the seed"
+                            {:recipe-ids (map :recipe/id blocked)})))
+          (recur blocked
+                 (into inserted (map :recipe/id ready))
+                 (into ordered ready)))))))
+
+(defn- menu-size-ids
+  "Maps the seed menu's size ids to the inserted menu's size ids. Component
+  order isn't preserved, so sizes are matched on [recipe amount]."
+  [ids seed-menu inserted-menu]
+  (let [size-key (fn [recipe-id amount] [recipe-id amount])
+        inserted (for [item (:menu/items inserted-menu)
+                       size (:menu-item/sizes item)]
+                   [(size-key (-> item :menu-item/recipe :recipe/id) (:menu-item-size/amount size))
+                    (:menu-item-size/id size)])
+        by-key   (into {} inserted)]
+    (when (not= (count inserted) (count by-key))
+      (throw (ex-info "Menu has sizes that can't be told apart by recipe and amount"
+                      {:menu (:menu/name seed-menu)})))
+    (into {} (for [item (:menu/items seed-menu)
+                   size (:menu-item/sizes item)]
+               [(:menu-item-size/id size)
+                (by-key (size-key (seed-ref ids (:menu-item/recipe-id item))
+                                  (seed-amount (:menu-item-size/amount size)
+                                               (:menu-item-size/amount-unit size))))]))))
+
+(defn- insert-seeds!
+  "Inserts each seed through the entity service, in order, and records seed id
+  -> entity id. on-insert can add more ids from the inserted entity."
+  ([ids conn seed-id ->entity seeds]
+   (insert-seeds! ids conn seed-id ->entity seeds (fn [ids _ _] ids)))
+  ([ids conn seed-id ->entity seeds on-insert]
+   (reduce (fn [ids seed]
+             (let [inserted (datomic/insert-entity! conn (->entity ids seed))]
+               (-> ids
+                   (assoc (seed-id seed) (datomic/entity-id inserted))
+                   (on-insert seed inserted))))
+           ids
+           seeds)))
 
 (defn load-datomic-seed-data!
-  "Loads the seed file into datomic in a single transaction. The seed ids are
-  used as tempids so entities can reference each other (ingredients ->
-  groceries/recipes, menu items/order items -> recipes, order items -> menu
-  item sizes, orders -> accounts). Returns a map of seed id -> datomic entity id."
+  "Loads the seed file through the datomic entity service. Entities are
+  inserted after the entities they reference, and seed ids are swapped for the
+  inserted entity ids. All orders belong to user, the test user loaded by app
+  initialization; its account is created if it doesn't exist. Returns a map of
+  seed id -> datomic entity id."
   ([]
-   (load-datomic-seed-data! (-> state/system :db/datomic :conn)))
-  ([conn]
+   (load-datomic-seed-data! (-> state/system :db/datomic :conn)
+                            (or (first @test-users)
+                                (throw (ex-info "No test user loaded; run init-app! first" {})))))
+  ([conn user]
    (let [{:keys [grocery recipe menu user-order]} (-> "dev/resources/seed.edn"
                                                       (slurp)
                                                       (edn/read-string))
-         tx-data                                  (concat (map seed-grocery->datomic grocery)
-                                                          (map seed-recipe->datomic recipe)
-                                                          (map seed-menu->datomic menu)
-                                                          (->> user-order
-                                                               (keep :user-order/user-id)
-                                                               (distinct)
-                                                               (map seed-account->datomic))
-                                                          (map seed-order->datomic user-order))]
-     (:tempids @(d/transact conn tx-data)))))
+         ;; auth-id is unique, so this returns the account if it already exists
+         account                                  (datomic/insert-entity! conn {:account/auth-id (:uid user)
+                                                                                :account/name    (:username user)})]
+     (-> {}
+         (insert-seeds! conn :grocery/id seed-grocery->datomic grocery)
+         (insert-seeds! conn :recipe/id seed-recipe->datomic (recipe-dependency-order recipe))
+         (insert-seeds! conn :menu/id seed-menu->datomic menu
+                        (fn [ids seed-menu inserted-menu]
+                          (merge ids (menu-size-ids ids seed-menu inserted-menu))))
+         (insert-seeds! conn :user-order/id
+                        (partial seed-order->datomic (datomic/entity-id account))
+                        user-order)))))
 
 (defn init-app! []
   (if (.exists (io/file users-config))

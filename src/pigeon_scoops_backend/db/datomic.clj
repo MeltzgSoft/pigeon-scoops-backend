@@ -83,14 +83,6 @@
   "Recursively extract component entities"
   [entity])
 
-(defn insert-entity! [db-conn entity]
-  (let [tmp-id "new-id"
-        entity (remove-ids (d/db db-conn) entity)]
-    (get-in @(d/transact
-              db-conn
-              [(assoc entity :db/id tmp-id)])
-            [:tempids tmp-id])))
-
 (defn retrieve-entity! [db-conn entity & opts]
   (let [db                         (d/db db-conn)
         {:keys [include-deleted?]} (apply hash-map opts)
@@ -104,6 +96,18 @@
                (or include-deleted?
                    (not ((keyword entity-namespace "deleted?") entity))))
       (->entity-ids db entity))))
+
+(defn insert-entity! [db-conn entity]
+  (let [tmp-id "new-id"
+        ens    (entity-namespace entity)
+        entity (remove-ids (d/db db-conn) entity)]
+    (retrieve-entity!
+     db-conn
+     {(keyword ens "id")
+      (get-in @(d/transact
+                db-conn
+                [(assoc entity :db/id tmp-id)])
+              [:tempids tmp-id])})))
 
 (defn update-entity! [db-conn entity & opts]
   (let [db              (d/db db-conn)

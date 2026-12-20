@@ -19,5 +19,5 @@ dev/resources/*-users.edn
 .cpcache/
 .envrc
 .lsp/
-nvim.log
+*.log
 token.txt
