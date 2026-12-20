@@ -441,26 +441,27 @@
                     (get items false)))))))
 
 (deftest list-in-progress-items-test
-  (let [db         (:db/postgres state/system)
-        recipe-ids (mapv (fn [_]
-                           (get-in (ts/test-endpoint :post "/v1/recipes" {:use-auth? true :body recipe}) [:body :id]))
-                         (range 2))
-        menu-id    (get-in (ts/test-endpoint :post "/v1/menus" {:use-auth? true :body menu}) [:body :id])
-        menu-items (mapv (fn [recipe-id]
-                           (let [menu-item-id (get-in (ts/test-endpoint :post (str "/v1/menus/" menu-id "/items")
-                                                                        {:use-auth? true :body {:menu-item/recipe-id recipe-id}})
-                                                      [:body :id])]
-                             {:recipe-id recipe-id
-                              :sizes     (mapv (fn [amount]
-                                                 {:amount amount
-                                                  :id     (get-in (ts/test-endpoint :post (str "/v1/menus/" menu-id "/items/" menu-item-id "/sizes")
-                                                                                    {:use-auth? true
-                                                                                     :body      {:menu-item-size/amount      amount
-                                                                                                 :menu-item-size/amount-unit :volume/qt}})
-                                                                  [:body :id])})
-                                               [1 2])}))
-                         recipe-ids)
-        order-id   (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :body order}) [:body :id])]
+  (let [db             (:db/postgres state/system)
+        recipe-ids     (mapv (fn [_]
+                               (get-in (ts/test-endpoint :post "/v1/recipes" {:use-auth? true :body recipe}) [:body :id]))
+                             (range 2))
+        menu-id        (get-in (ts/test-endpoint :post "/v1/menus" {:use-auth? true :body menu}) [:body :id])
+        menu-items     (mapv (fn [recipe-id]
+                               (let [menu-item-id (get-in (ts/test-endpoint :post (str "/v1/menus/" menu-id "/items")
+                                                                            {:use-auth? true :body {:menu-item/recipe-id recipe-id}})
+                                                          [:body :id])]
+                                 {:recipe-id recipe-id
+                                  :sizes     (mapv (fn [amount]
+                                                     {:amount amount
+                                                      :id     (get-in (ts/test-endpoint :post (str "/v1/menus/" menu-id "/items/" menu-item-id "/sizes")
+                                                                                        {:use-auth? true
+                                                                                         :body      {:menu-item-size/amount      amount
+                                                                                                     :menu-item-size/amount-unit :volume/qt}})
+                                                                      [:body :id])})
+                                                   [1 2])}))
+                             recipe-ids)
+        order-id       (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :body order}) [:body :id])
+        filter-recipes (fn [items] (filterv #((set recipe-ids) (:order-item/recipe-id %)) items))]
     ;; Each recipe has two sizes, with two order items (one and two containers) per size.
     (doseq [{:keys [recipe-id sizes]} menu-items
             {:keys [id amount]}       sizes
@@ -473,8 +474,9 @@
                                            :order-item/amount (* amount quantity))}))
     (order-db/bulk-status-update! db {:status/draft :status/in-progress}
                                   (parse-uuid (first recipe-ids)))
+    ;; other tests leave in-progress items behind, so only look at this test's recipes
     (testing "separate-sizes=true combines items of the same size and keeps different sizes separate"
-      (let [items   (:body (ts/test-endpoint :get "/v1/production?separate-sizes=true" {:use-auth? true}))
+      (let [items   (filter-recipes (:body (ts/test-endpoint :get "/v1/production?separate-sizes=true" {:use-auth? true})))
             by-size (into {} (map (juxt :order-item/menu-item-size-id identity)) items)]
         (is (= 2 (count items)))
         (is (= (set (map :id (:sizes (first menu-items)))) (set (keys by-size))))
@@ -493,7 +495,7 @@
                  :order-item/status      "status/in-progress"
                  :order-item/amount      9.0
                  :order-item/amount-unit "volume/qt"}]
-               (:body (ts/test-endpoint :get uri {:use-auth? true}))))))))
+               (filter-recipes (:body (ts/test-endpoint :get uri {:use-auth? true})))))))))
 
 (deftest complete-orders-for-recipe-test
   (let [db             (:db/postgres state/system)
@@ -606,3 +608,41 @@
                               {:use-auth? true :use-other-user true :expected-status 204 :body {:order-item/status :status/submitted}})))
         (is (= -1 (available-quantity menu-id unlimited-size-id)))))))
 
+(deftest order-ownership-test
+  (let [recipe-id     (get-in (ts/test-endpoint :post "/v1/recipes" {:use-auth? true :body recipe}) [:body :id])
+        order-id      (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :body order}) [:body :id])
+        item          (assoc order-item :order-item/recipe-id recipe-id)
+        order-item-id (get-in (ts/test-endpoint :post (str "/v1/orders/" order-id "/items") {:use-auth? true :body item}) [:body :id])
+        before        (fetch-order order-id)
+        order-uri     (str "/v1/orders/" order-id)
+        item-uri      (str order-uri "/items/" order-item-id)
+        denied        {:use-auth? true :use-other-user true :expected-status 401}]
+    (testing "orders cannot be created without authentication"
+      (ts/test-endpoint :post "/v1/orders" {:use-auth? false :expected-status 401 :body order}))
+    (testing "other users cannot see the order"
+      (ts/test-endpoint :get order-uri denied)
+      (ts/test-endpoint :get (str order-uri "/bom") denied)
+      (ts/test-endpoint :get order-uri {:use-auth? false :expected-status 401}))
+    (doseq [[label method uri body] [["update the order" :put order-uri updated-order]
+                                     ["add an item" :post (str order-uri "/items") item]
+                                     ["update an item" :patch item-uri (assoc item :order-item/amount 3)]
+                                     ["update an item's status" :patch (str item-uri "/status") {:order-item/status :status/submitted}]
+                                     ["delete an item" :delete item-uri nil]
+                                     ["delete the order" :delete order-uri nil]]]
+      (testing (str "other users cannot " label)
+        (ts/test-endpoint method uri (cond-> denied body (assoc :body body)))
+        (is (= before (fetch-order order-id)))))
+    (testing "production managers can see other users' orders"
+      (let [other-order-id (get-in (ts/test-endpoint :post "/v1/orders" {:use-auth? true :use-other-user true :body order}) [:body :id])]
+        (is (= (:uid (second @ts/test-users))
+               (:user-order/user-id (fetch-order other-order-id))))))))
+
+(deftest orders-not-found-test
+  (let [missing-uri (str "/v1/orders/" (random-uuid))]
+    (testing "production managers get not found for a missing order"
+      (is (= "order-not-found"
+             (get-in (ts/test-endpoint :get missing-uri {:use-auth? true :expected-status 404}) [:body :type])))
+      (ts/test-endpoint :put missing-uri {:use-auth? true :expected-status 404 :body order})
+      (ts/test-endpoint :delete missing-uri {:use-auth? true :expected-status 404}))
+    (testing "other users are not told whether the order exists"
+      (ts/test-endpoint :get missing-uri {:use-auth? true :use-other-user true :expected-status 401}))))

@@ -1,4 +1,4 @@
-(ns pigeon-scoops-backend.user-order.responses-test
+(ns pigeon-scoops-backend.user-order.schema-test
   (:require [clojure.test :refer [deftest is testing]]
             [pigeon-scoops-backend.user-order.schema :refer [terminal?]]))
 

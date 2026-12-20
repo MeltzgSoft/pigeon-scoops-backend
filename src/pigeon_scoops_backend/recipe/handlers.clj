@@ -30,7 +30,8 @@
                                            :query)
           recipe                       (transforms/anonymize-mystery-recipe
                                         (recipe-db/find-recipe-by-id! db recipe-id))
-          scaled-recipe                (transforms/scale-recipe recipe amount amount-unit)]
+          scaled-recipe                (when (and recipe amount amount-unit)
+                                         (transforms/scale-recipe recipe amount amount-unit))]
       (cond (not= (nil? amount) (nil? amount-unit))
             (rr/bad-request {:type    "invalid-amount"
                              :message "Both amount and amount-unit must be specified or nil"
@@ -90,19 +91,9 @@
                                                 :body
                                                 (assoc :ingredient/id ingredient-id
                                                        :ingredient/recipe-id recipe-id))]
-      (if (-> ingredient
-              (select-keys [:ingredient/ingredient-recipe-id :ingredient/ingredient-grocery-id])
-              (vals)
-              ((partial remove nil?))
-              (count)
-              (not= 1))
-        (rr/bad-request {:type    "invalid-type"
-                         :message "Ingredient must be either a grocery or recipe ingredient, exclusive"
-                         :data    ingredient})
-        (let [successful? (recipe-db/update-ingredient! db ingredient)]
-          (if successful?
-            (rr/status 204)
-            (rr/bad-request (select-keys ingredient [:id]))))))))
+      (if (recipe-db/update-ingredient! db ingredient)
+        (rr/status 204)
+        (rr/bad-request (select-keys ingredient [:id]))))))
 
 (defn delete-ingredient! [db]
   (fn [request]

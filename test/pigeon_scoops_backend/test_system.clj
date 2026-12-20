@@ -68,12 +68,11 @@
 (defn test-endpoint
   ([method uri]
    (test-endpoint method uri nil))
-  ([method uri {:keys [use-other-user params use-auth? body retry-status expected-status]}]
+  ([method uri {:keys [use-other-user params use-auth? body expected-status]}]
    (let [expected-status (or expected-status (method {:delete 204
                                                       :get    200
                                                       :post   201
                                                       :put    204}))
-
          app             (-> state/system :server/routes)
          user            (if use-other-user (second @test-users) (first @test-users))
          token           (or (if use-other-user (second @tokens) (first @tokens))
@@ -81,20 +80,13 @@
          request         (-> (mock/request method uri params)
                              (cond-> use-auth? (mock/header :authorization (str "Bearer " token))
                                      body (mock/json-body body)))
-         response        (loop [resp (app request)]
-                           (if (or (not retry-status)
-                                   (not= (:status resp) retry-status))
-                             resp
-                             (do
-                               (println "request failed. retrying" resp)
-                               (recur (app request)))))
-         response        (update response :body #(try
-                                                   (m/decode "application/json" %)
-                                                   (catch Exception e
-                                                     (println "FAILED TO DECODE" % "RESPONSE" response)
-                                                     (throw e))))]
-     (println method uri response)
-     (is (= expected-status (:status response)))
+         response        (update (app request) :body #(try
+                                                        (m/decode "application/json" %)
+                                                        (catch Exception e
+                                                          (println "FAILED TO DECODE" (pr-str %))
+                                                          (throw e))))]
+     (is (= expected-status (:status response))
+         (str (name method) " " uri " => " (:status response) " " (pr-str (:body response))))
      response)))
 
 (defn fetch

@@ -34,7 +34,7 @@
   (with-connection!
     db
     (fn [db]
-      (when-let [[item] (sql/find-by-keys db :menu-item {:id menu-item-id})]
+      (when-let [item (first (sql/find-by-keys db :menu-item {:id menu-item-id}))]
         (assoc item :menu-item/sizes (sql/find-by-keys db :menu-item-size {:menu-item-id menu-item-id}))))))
 
 (defn find-all-menus!
@@ -75,7 +75,7 @@
   (with-connection!
     db
     (fn [db]
-      (when-let [[menu] (sql/find-by-keys db :menu {:menu/id menu-id})]
+      (when-let [menu (first (sql/find-by-keys db :menu {:menu/id menu-id}))]
         (-> menu
             (assoc :menu/items (get (find-menu-items! db menu-id) menu-id))
             (apply-db-str->keyword :menu/duration-type))))))
