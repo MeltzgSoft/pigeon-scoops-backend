@@ -79,9 +79,21 @@
                          (keyword ens "id")
                          %))))))
 
+(defn- direct-components [component-map entity]
+  (let [ens (keyword (entity-namespace entity))]
+    (->> (component-map ens)
+         (select-keys entity)
+         (vals)
+         (mapcat #(if (map? %) [%] %)))))
+
 (defn extract-components
   "Recursively extract component entities"
-  [entity])
+  [component-map entity]
+  (->> [entity]
+       (iterate #(mapcat (partial direct-components component-map) %))
+       (rest)
+       (take-while seq)
+       (apply concat)))
 
 (defn retrieve-entity! [db-conn entity & opts]
   (let [db                         (d/db db-conn)
@@ -110,8 +122,12 @@
               [:tempids tmp-id])})))
 
 (defn update-entity! [db-conn entity & opts]
-  (let [db              (d/db db-conn)
-        existing-entity (apply retrieve-entity! db-conn entity opts)]))
+  (let [db                      (d/db db-conn)
+        existing-entity         (->db-ids (apply retrieve-entity! db-conn entity opts))
+        existing-components     (extract-components components existing-entity)
+        remaining-component-ids (set (map :db/ids
+                                          (extract-components components entity)))
+        to-delete               (remove)]))
 
 (defn list-entities! [db-conn entity-namespace & opts]
   (let [db                       (d/db db-conn)

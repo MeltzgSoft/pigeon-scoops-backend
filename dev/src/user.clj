@@ -397,8 +397,19 @@
 
 (comment
   (load-datomic-seed-data!)
-  (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe :page-size 3 :page 2)
-  (into {} (partition 2 '(:foo 2 :bar 3)))
+  (datomic/extract-components
+   datomic/components
+   (first
+    (datomic/list-entities! (-> state/system :db/datomic :conn) :menu :index-key :menu/name)))
+  (datomic/extract-components
+   datomic/components
+   (first
+    (filter :recipe/instructions
+            (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe))))
+  (datomic/extract-components
+   {:foo  [:foo/bar]
+    :fizz [:fizz/buzz]}
+   {:foo/bar {:fizz/buzz [{:a/b 1} {:a/b 2}]}})
   (map #(auth0/delete-user! (:auth/auth0 state/system) (:user_id %))
        (filter #(str/starts-with? (:email %) "integration-test")
                (auth0/get-users! (:auth/auth0 state/system))))
