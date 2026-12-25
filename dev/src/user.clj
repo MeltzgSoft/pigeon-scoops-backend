@@ -305,11 +305,11 @@
 (defn- insert-seeds!
   "Inserts each seed through the entity service, in order, and records seed id
   -> entity id. on-insert can add more ids from the inserted entity."
-  ([ids conn seed-id ->entity seeds]
-   (insert-seeds! ids conn seed-id ->entity seeds (fn [ids _ _] ids)))
-  ([ids conn seed-id ->entity seeds on-insert]
+  ([ids db seed-id ->entity seeds]
+   (insert-seeds! ids db seed-id ->entity seeds (fn [ids _ _] ids)))
+  ([ids db seed-id ->entity seeds on-insert]
    (reduce (fn [ids seed]
-             (let [inserted (datomic/insert-entity! conn (->entity ids seed))]
+             (let [inserted (datomic/insert-entity! db (->entity ids seed))]
                (-> ids
                    (assoc (seed-id seed) (datomic/entity-id inserted))
                    (on-insert seed inserted))))
@@ -323,23 +323,23 @@
   initialization; its account is created if it doesn't exist. Returns a map of
   seed id -> datomic entity id."
   ([]
-   (load-datomic-seed-data! (-> state/system :db/datomic :conn)
+   (load-datomic-seed-data! (:db/datomic state/system)
                             (or (first @test-users)
                                 (throw (ex-info "No test user loaded; run init-app! first" {})))))
-  ([conn user]
+  ([db user]
    (let [{:keys [grocery recipe menu user-order]} (-> "dev/resources/seed.edn"
                                                       (slurp)
                                                       (edn/read-string))
          ;; auth-id is unique, so this returns the account if it already exists
-         account                                  (datomic/insert-entity! conn {:account/auth-id (:uid user)
-                                                                                :account/name    (:username user)})]
+         account                                  (datomic/insert-entity! db {:account/auth-id (:uid user)
+                                                                              :account/name    (:username user)})]
      (-> {}
-         (insert-seeds! conn :grocery/id seed-grocery->datomic grocery)
-         (insert-seeds! conn :recipe/id seed-recipe->datomic (recipe-dependency-order recipe))
-         (insert-seeds! conn :menu/id seed-menu->datomic menu
+         (insert-seeds! db :grocery/id seed-grocery->datomic grocery)
+         (insert-seeds! db :recipe/id seed-recipe->datomic (recipe-dependency-order recipe))
+         (insert-seeds! db :menu/id seed-menu->datomic menu
                         (fn [ids seed-menu inserted-menu]
                           (merge ids (menu-size-ids ids seed-menu inserted-menu))))
-         (insert-seeds! conn :user-order/id
+         (insert-seeds! db :user-order/id
                         (partial seed-order->datomic (datomic/entity-id account))
                         user-order)))))
 
@@ -397,29 +397,6 @@
 
 (comment
   (load-datomic-seed-data!)
-  (datomic/extract-components
-   datomic/components
-   (first
-    (datomic/list-entities! (-> state/system :db/datomic :conn) :menu :index-key :menu/name)))
-  (datomic/extract-components
-   datomic/components
-   (first
-    (filter :recipe/instructions
-            (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe))))
-  (let [recipe (first
-                (filter :recipe/instructions
-                        (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe)))]
-    (pprint recipe)
-    (pprint (datomic/update-entity!
-             (-> state/system :db/datomic :conn)
-             (-> recipe
-                 (update :recipe/instructions (fn [instruction] (map #(update % :instruction/text str/upper-case) instruction)))
-                 (update :recipe/ingredients (partial take 2))
-                 (assoc :recipe/description "DELICIOSO")))))
-  (datomic/extract-components
-   {:foo  [:foo/bar]
-    :fizz [:fizz/buzz]}
-   {:foo/bar {:fizz/buzz [{:a/b 1} {:a/b 2}]}})
   (map #(auth0/delete-user! (:auth/auth0 state/system) (:user_id %))
        (filter #(str/starts-with? (:email %) "integration-test")
                (auth0/get-users! (:auth/auth0 state/system))))

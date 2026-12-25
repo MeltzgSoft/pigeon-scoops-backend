@@ -12,15 +12,24 @@
       (slurp)
       (edn/read-string)))
 
-(def indices (->> loaded-schema
-                  (filter #(or (:db/index %) (:db/unique %)))
-                  (group-by (comp keyword namespace :db/ident))
-                  (#(update-vals % (partial map :db/ident)))))
+(defn- group-idents-by-namespace [attrs]
+  (->> attrs
+       (group-by (comp keyword namespace :db/ident))
+       (#(update-vals % (partial map :db/ident)))))
 
-(def components (->> loaded-schema
-                     (filter :db/isComponent)
-                     (group-by (comp keyword namespace :db/ident))
-                     (#(update-vals % (partial map :db/ident)))))
+(defn schema->indices
+  "Map of entity namespace keyword to the idents of its indexed or unique attributes"
+  [schema]
+  (->> schema
+       (filter #(or (:db/index %) (:db/unique %)))
+       (group-idents-by-namespace)))
+
+(defn schema->components
+  "Map of entity namespace keyword to the idents of its component attributes"
+  [schema]
+  (->> schema
+       (filter :db/isComponent)
+       (group-idents-by-namespace)))
 
 (defn entity-namespace [entity]
   (let [namespaces (->> entity
@@ -95,8 +104,29 @@
        (take-while seq)
        (apply concat)))
 
-(defn retrieve-entity! [db-conn entity & opts]
-  (let [db                         (d/db db-conn)
+(defn omitted-attribute-retractions
+  "Retractions for the attributes existing has that updated left out, on the
+  entity and on each component kept by id. Component attributes are left to
+  component retraction and deleted? flags to delete-entity!."
+  [component-map existing updated]
+  (let [component-attrs (set (mapcat val component-map))
+        existing-by-id  (->> (extract-components component-map existing)
+                             (cons existing)
+                             (map (juxt :db/id identity))
+                             (into {}))]
+    (for [entity (cons updated (extract-components component-map updated))
+          :let   [eid (:db/id entity)
+                  old (existing-by-id eid)]
+          :when  old
+          attr   (keys old)
+          :when  (not (or (contains? entity attr)
+                          (= :db/id attr)
+                          (component-attrs attr)
+                          (= "deleted?" (name attr))))]
+      [:db/retract eid attr])))
+
+(defn retrieve-entity! [{:keys [conn]} entity & opts]
+  (let [db                         (d/db conn)
         {:keys [include-deleted?]} (apply hash-map opts)
         entity-id                  (entity-id entity)
         entity-namespace           (entity-namespace entity)
@@ -109,40 +139,48 @@
                    (not ((keyword entity-namespace "deleted?") entity))))
       (->entity-ids db entity))))
 
-(defn insert-entity! [db-conn entity]
+(defn insert-entity! [{:keys [conn] :as datomic} entity]
   (let [tmp-id "new-id"
         ens    (entity-namespace entity)
-        entity (remove-ids (d/db db-conn) entity)]
+        entity (remove-ids (d/db conn) entity)]
     (retrieve-entity!
-     db-conn
+     datomic
      {(keyword ens "id")
       (get-in @(d/transact
-                db-conn
+                conn
                 [(assoc entity :db/id tmp-id)])
               [:tempids tmp-id])})))
 
-(defn update-entity! [db-conn entity & opts]
-  (let [db                      (d/db db-conn)
-        existing-entity         (->db-ids db (apply retrieve-entity! db-conn entity opts))
-        updated-entity          (->db-ids db entity)
-        remaining-component-ids (->> (extract-components components updated-entity)
-                                     (keep :db/id)
-                                     (set))
-        to-retract              (->> (extract-components components existing-entity)
-                                     (map :db/id)
-                                     (remove remaining-component-ids)
-                                     (map #(vector :db/retractEntity %)))]
-    @(d/transact db-conn (conj (vec to-retract) updated-entity))
-    (apply retrieve-entity! db-conn entity opts)))
+(defn update-entity!
+  "Replaces the stored entity with entity, which must be complete: attributes
+  and components it leaves out are retracted. Returns nil without writing when
+  the entity does not exist, or is soft deleted and :include-deleted? is not set"
+  [{:keys [conn components] :as datomic} entity & opts]
+  (let [db (d/db conn)]
+    (when-let [existing-entity (some->> (apply retrieve-entity! datomic entity opts)
+                                        (->db-ids db))]
+      (let [updated-entity          (->db-ids db entity)
+            component-map           components
+            remaining-component-ids (->> (extract-components component-map updated-entity)
+                                         (keep :db/id)
+                                         (set))
+            to-retract              (->> (extract-components component-map existing-entity)
+                                         (map :db/id)
+                                         (remove remaining-component-ids)
+                                         (map #(vector :db/retractEntity %)))]
+        @(d/transact conn (-> (vec to-retract)
+                              (into (omitted-attribute-retractions component-map existing-entity updated-entity))
+                              (conj updated-entity)))
+        (apply retrieve-entity! datomic entity opts)))))
 
-(defn list-entities! [db-conn entity-namespace & opts]
-  (let [db                       (d/db db-conn)
+(defn list-entities! [{:keys [conn indices]} entity-namespace & opts]
+  (let [db                       (d/db conn)
         {:keys [page
                 page-size
                 include-deleted?
                 filter-preds
                 index-key]}      (apply hash-map opts)
-        index-keys               (entity-namespace indices)]
+        index-keys               (indices entity-namespace)]
     (if (and (not index-key)
              (not= (count index-keys) 1))
       (throw (ex-info (str :index-key " was not provided and " entity-namespace " does not have exactly 1 index")
@@ -164,26 +202,30 @@
         (map (partial ->entity-ids db))))))
 
 (defn delete-entity!
-  [db-conn entity & opts]
+  [{:keys [conn]} entity & opts]
   (let [{:keys [soft?]} (apply hash-map opts)
         ens             (entity-namespace entity)
         entity-id       (entity-id entity)]
     (if soft?
-      @(d/transact db-conn [[:db/add entity-id (keyword ens "deleted?") true]])
-      @(d/transact db-conn
+      @(d/transact conn [[:db/add entity-id (keyword ens "deleted?") true]])
+      @(d/transact conn
                    [[:db/retractEntity entity-id]]))))
 
 (defmethod ig/init-key :db/datomic
-  [_ {:keys [db-url connection-max-attempts connection-retry-delay-ms] :as config}]
-  (retry!
-   (fn []
-     (d/create-database db-url)
-     (assoc config :conn
-            (let [conn (d/connect db-url)]
-              @(d/transact conn loaded-schema)
-              conn)))
-   {:max-attempts connection-max-attempts
-    :delay-ms     connection-retry-delay-ms}))
+  [_ {:keys [db-url connection-max-attempts connection-retry-delay-ms schema] :as config}]
+  (let [schema (or schema loaded-schema)]
+    (retry!
+     (fn []
+       (d/create-database db-url)
+       (let [conn (d/connect db-url)]
+         @(d/transact conn schema)
+         (assoc config
+                :conn conn
+                :schema schema
+                :components (schema->components schema)
+                :indices (schema->indices schema))))
+     {:max-attempts connection-max-attempts
+      :delay-ms     connection-retry-delay-ms})))
 
 (defmethod ig/halt-key! :db/datomic
   [_ {:keys [conn db-url delete-on-halt?]}]
@@ -191,6 +233,3 @@
   (when delete-on-halt?
     (d/delete-database db-url)))
 
-(defmethod ig/resolve-key :db/datomic
-  [_ {:keys [conn]}]
-  conn)

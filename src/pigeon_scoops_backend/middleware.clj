@@ -78,12 +78,12 @@
                                            :type    :authorization-required})
                              (rr/status 401))))))}))
 
-(defn with-db [conn]
+(defn with-db [datomic]
   {:name        ::db
-   :description "adds the datomic db connection and a datomic db instance to the request"
+   :description "adds the datomic component (connection and schema info) to the request"
    :wrap        (fn [handler]
                   (fn [request]
                     (-> request
-                        (assoc ::db-conn conn)
+                        (assoc ::datomic datomic)
                         (handler))))})
 
