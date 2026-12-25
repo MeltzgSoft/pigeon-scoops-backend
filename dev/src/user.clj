@@ -406,6 +406,16 @@
    (first
     (filter :recipe/instructions
             (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe))))
+  (let [recipe (first
+                (filter :recipe/instructions
+                        (datomic/list-entities! (-> state/system :db/datomic :conn) :recipe)))]
+    (pprint recipe)
+    (pprint (datomic/update-entity!
+             (-> state/system :db/datomic :conn)
+             (-> recipe
+                 (update :recipe/instructions (fn [instruction] (map #(update % :instruction/text str/upper-case) instruction)))
+                 (update :recipe/ingredients (partial take 2))
+                 (assoc :recipe/description "DELICIOSO")))))
   (datomic/extract-components
    {:foo  [:foo/bar]
     :fizz [:fizz/buzz]}

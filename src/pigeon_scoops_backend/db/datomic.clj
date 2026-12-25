@@ -123,11 +123,17 @@
 
 (defn update-entity! [db-conn entity & opts]
   (let [db                      (d/db db-conn)
-        existing-entity         (->db-ids (apply retrieve-entity! db-conn entity opts))
-        existing-components     (extract-components components existing-entity)
-        remaining-component-ids (set (map :db/ids
-                                          (extract-components components entity)))
-        to-delete               (remove)]))
+        existing-entity         (->db-ids db (apply retrieve-entity! db-conn entity opts))
+        updated-entity          (->db-ids db entity)
+        remaining-component-ids (->> (extract-components components updated-entity)
+                                     (keep :db/id)
+                                     (set))
+        to-retract              (->> (extract-components components existing-entity)
+                                     (map :db/id)
+                                     (remove remaining-component-ids)
+                                     (map #(vector :db/retractEntity %)))]
+    @(d/transact db-conn (conj (vec to-retract) updated-entity))
+    (apply retrieve-entity! db-conn entity opts)))
 
 (defn list-entities! [db-conn entity-namespace & opts]
   (let [db                       (d/db db-conn)
