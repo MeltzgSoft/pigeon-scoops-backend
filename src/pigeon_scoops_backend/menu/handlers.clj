@@ -1,39 +1,43 @@
 (ns pigeon-scoops-backend.menu.handlers
-  (:require [pigeon-scoops-backend.menu.db :as menu-db]
+  (:require [pigeon-scoops-backend.db.datomic :as d]
+            [pigeon-scoops-backend.menu.db :as menu-db]
+            [pigeon-scoops-backend.middleware :as mw]
             [pigeon-scoops-backend.responses :as responses]
             [pigeon-scoops-backend.utils :refer [end-time]]
             [ring.util.response :as rr])
   (:import (java.time ZonedDateTime)
            (java.util UUID)))
 
-(defn list-all-menus! [db]
-  (fn [request]
-    (let [{:keys [detailed include-inactive]} (-> request :parameters :query)]
-      (rr/response (vec (menu-db/find-all-menus! db include-inactive detailed))))))
+(defn list-all-menus! [{::mw/keys [datomic] :as request}]
+  (let [{:keys [include-inactive]} (-> request :parameters :query)
+        menus                      (d/list-entities! datomic
+                                                     :menu
+                                                     :filter-preds
+                                                     [#(or include-inactive (:menu/active? %))])]
+    (rr/response menus)))
 
-(defn create-menu! [db]
-  (fn [request]
-    (let [menu-id (UUID/randomUUID)
-          menu    (-> request :parameters :body)]
-      (menu-db/insert-menu! db (cond-> (assoc menu :id menu-id)
-                                 (:menu/active menu) (assoc :menu/end-time (end-time (ZonedDateTime/now)
-                                                                                     (:menu/duration menu)
-                                                                                     (:menu/duration-type menu)))
-                                 (not (:menu/active menu)) (assoc :menu/end-time nil)))
-      (rr/created (str responses/base-url "/menus/" menu-id)
-                  {:id menu-id}))))
+(fn create-menu! [{::mw/keys [datomic] :as request}]
+  (let [menu (-> request :parameters :body)
+        menu (d/insert-entity!
+              datomic
+              (cond-> menu
+                (:menu/active menu)
+                (assoc :menu/end-time (end-time (ZonedDateTime/now)
+                                                (:menu/duration menu)
+                                                (:menu/duration-type menu)))))]
+    (rr/created (str responses/base-url "/menus/" (:menu/id menu))
+                {:id (:menu/id menu)})))
 
-(defn retrieve-menu! [db]
-  (fn [request]
-    (let [menu-id (-> request :parameters :path :menu-id)
-          menu    (menu-db/find-menu-by-id! db menu-id)]
-      (if menu
-        (rr/response (update menu
-                             :menu/items
-                             (partial mapv #(update % :menu-item/sizes vec))))
-        (rr/not-found {:type    "menu-not-found"
-                       :message "menu not found"
-                       :data    (str "menu-id " menu-id)})))))
+(fn retrieve-menu! [{::mw/keys [datomic] :as request}]
+  (let [menu-id (-> request :parameters :path :menu-id)
+        menu    (d/retrieve-entity! datomic {:menu/id menu-id} :include-deleted? false)]
+    (if menu
+      (rr/response (update menu
+                           :menu/items
+                           (partial mapv #(update % :menu-item/sizes vec))))
+      (rr/not-found {:type    "menu-not-found"
+                     :message "menu not found"
+                     :data    (str "menu-id " menu-id)}))))
 
 (defn update-menu! [db]
   (fn [request]
@@ -130,13 +134,13 @@
               :parameters
               :path
               (select-keys [:menu-id :menu-item-id :menu-item-size-id]))
-          menu-item-size (-> request
-                             :parameters
-                             :body
-                             (assoc :menu-item-size/id menu-item-size-id
-                                    :menu-item-size/menu-id menu-id
-                                    :menu-item-size/menu-item-id menu-item-id))
-          menu-item      (menu-db/find-menu-item-by-id! db menu-item-id)]
+          menu-item-size                                   (-> request
+                                                               :parameters
+                                                               :body
+                                                               (assoc :menu-item-size/id menu-item-size-id
+                                                                      :menu-item-size/menu-id menu-id
+                                                                      :menu-item-size/menu-item-id menu-item-id))
+          menu-item                                        (menu-db/find-menu-item-by-id! db menu-item-id)]
       (cond
         (not= menu-id (:menu-item/menu-id menu-item))
         (rr/bad-request {:type    "menu-mismatch"
@@ -154,9 +158,9 @@
               :parameters
               :path
               (select-keys [:menu-id :menu-item-id :menu-item-size-id]))
-          successful? (menu-db/delete-menu-item-size! db {:menu-item-size/id           menu-item-size-id
-                                                          :menu-item-size/menu-id      menu-id
-                                                          :menu-item-size/menu-item-id menu-item-id})]
+          successful?                                      (menu-db/delete-menu-item-size! db {:menu-item-size/id           menu-item-size-id
+                                                                                               :menu-item-size/menu-id      menu-id
+                                                                                               :menu-item-size/menu-item-id menu-item-id})]
       (if successful?
         (rr/status 204)
         (rr/bad-request (-> request :parameters :body))))))
