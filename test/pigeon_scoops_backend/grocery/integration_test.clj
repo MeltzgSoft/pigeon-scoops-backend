@@ -20,8 +20,13 @@
    :grocery-unit/unit-cost 3.3
    :grocery-unit/unit-mass [420.0 "mass/kg"]})
 
-(defn- create-grocery! [body]
-  (str "/v2/groceries/" (get-in (ts/test-endpoint :post "/v2/groceries" {:use-auth? true :body body}) [:body :id])))
+(defn- create-grocery!
+  "Returns the location of the new grocery"
+  [body]
+  (let [{:keys [headers body]} (ts/test-endpoint :post "/v2/groceries" {:use-auth? true :body body})
+        location               (get headers "Location")]
+    (is (= (str "/v2/groceries/" (:id body)) location))
+    location))
 
 (deftest groceries-crud-test
   (let [uri           (create-grocery! grocery)

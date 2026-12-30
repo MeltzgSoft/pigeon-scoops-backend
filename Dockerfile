@@ -10,6 +10,10 @@ COPY deps.edn /build/
 COPY src /build/src
 COPY resources /build/resources
 
+# Record the commit, for images that aren't built from a release tag
+COPY .git /build/.git
+RUN git rev-parse --short HEAD > /build/resources/git-sha
+
 # Build the uberjar
 RUN clojure -T:slim build
 
@@ -23,6 +27,10 @@ WORKDIR /app
 COPY --from=build /build/target/pigeon-scoops.jar /app/pigeon-scoops.jar
 COPY --from=build /build/resources/server-config.edn /app/resources/server-config.edn
 COPY --from=build /build/resources/db-task-config.edn /app/resources/db-task-config.edn
+
+# The released version, shown in the API docs. The git sha is shown without one.
+ARG APP_VERSION=""
+ENV APP_VERSION=${APP_VERSION}
 
 # Default environment variables
 ENV PORT=3000

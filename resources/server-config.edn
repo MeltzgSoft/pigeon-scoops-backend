@@ -1,7 +1,8 @@
 {:server/jetty       {:handler #ig/ref :server/routes
                       :port    #env [:port :int 8080]}
  :server/routes      {:auth    #ig/ref :auth/auth0
-                      :datomic #ig/ref :db/datomic}
+                      :datomic #ig/ref :db/datomic
+                      :version #env :app-version}
  :db/postgres        {:jdbc-url                  #env :jdbc-database-url
                       :connection-max-attempts   10
                       :connection-retry-delay-ms 3000}

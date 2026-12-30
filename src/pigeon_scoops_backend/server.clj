@@ -6,7 +6,7 @@
             [pigeon-scoops-backend.db.datomic]
             [pigeon-scoops-backend.db.postgres]
             [pigeon-scoops-backend.router :as router]
-            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
+            [pigeon-scoops-backend.utils :refer [app-version! load-config! init-system!]]
             [ring.adapter.jetty :as jetty])
   (:import (org.eclipse.jetty.server Server)))
 
@@ -16,7 +16,7 @@
 
 (defmethod ig/init-key :server/routes [_ config]
   (log/info "Starting app")
-  (router/routes config))
+  (router/routes (update config :version app-version!)))
 
 (defmethod ig/halt-key! :server/jetty [_ ^Server jetty]
   (log/info "Stopping server")

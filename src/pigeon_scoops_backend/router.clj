@@ -5,6 +5,7 @@
             [pigeon-scoops-backend.menu.routes :as menu]
             [pigeon-scoops-backend.middleware :as mw]
             [pigeon-scoops-backend.recipe.routes :as recipe]
+            [pigeon-scoops-backend.responses :refer [api-root]]
             [pigeon-scoops-backend.user-order.routes :as user-order]
             [pigeon-scoops-backend.util-api.routes :as util-api]
             [reitit.coercion.malli :as coercion-malli]
@@ -45,23 +46,23 @@
                             mw/wrap-remove-nil-keys
                             (mw/with-db datomic)]}})
 
-(def openapi-docs
+(defn- openapi-docs [version]
   ["/openapi.json"
    {:get {:no-doc  true
           :openapi {:info       {:title       "Pigeon Scoops Backend Reference"
                                  :description "The Pigeon Scoops Backend API is organized around REST. Returns JSON, Transit (msgpack, json), or EDN  encoded responses."
-                                 :version     "2.0.0"}
+                                 :version     version}
                     :components {:securitySchemes {"auth" {:type         :http
                                                            :scheme       :bearer
                                                            :bearerFormat "JWT"}}}}
           :handler (openapi/create-openapi-handler)}}])
 
-(defn routes [{:keys [auth datomic] :as env}]
+(defn routes [{:keys [auth datomic version] :as env}]
   (wrap-with-logger
    (ring/ring-handler
     (ring/router
-     [openapi-docs
-      ["/v2"
+     [(openapi-docs version)
+      [api-root
        {:openapi {:security [{"auth" []}]}}
        (grocery/routes)
        (recipe/routes)

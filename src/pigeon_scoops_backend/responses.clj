@@ -1,3 +1,5 @@
 (ns pigeon-scoops-backend.responses)
 
-(def base-url "https://api.pigeon-scoops.com")
+(def api-root
+  "The path that all of the API's routes are under"
+  "/v2")

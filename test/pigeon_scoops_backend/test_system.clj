@@ -179,6 +179,7 @@
                              (load-config!)
                              (assoc-in [:db/postgres :jdbc-url] full-uri)
                              (assoc-in [:server/jetty :port] port)
+                             (assoc-in [:server/routes :version] "1.2.3-test")
                              (assoc-in [:auth/auth0 :skip-auth0-delete?] true)
                              (assoc-in [:auth/auth0 :jwt-config] (local-jwt-config))
                              (assoc-in [:auth/auth0 :update-roles-fn] local-update-roles!)

@@ -185,3 +185,10 @@
             {:entity/entity-discriminant-key-1 "good stuff"
              :entity/entity-discriminant-key-2 "other stuff"
              :entity/amount                    [2.5 :volume/gal]}]))))
+
+(deftest app-version!-test
+  (testing "is the released version"
+    (is (= "1.2.3" (utils/app-version! "1.2.3"))))
+  (testing "is the git sha without a release"
+    (is (re-matches #"[0-9a-f]{7,}" (utils/app-version! nil)))
+    (is (= (utils/app-version! nil) (utils/app-version! "")))))

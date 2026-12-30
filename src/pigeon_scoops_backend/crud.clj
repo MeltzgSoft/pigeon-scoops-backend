@@ -33,7 +33,7 @@
 
 (defn insert! [{:keys [refs] :as datomic} path entity & {:as opts}]
   (let [id (d/entity-id (d/insert-entity! datomic (d/refs->eids refs entity) opts))]
-    (rr/created (str responses/base-url path "/" id) {:id id})))
+    (rr/created (str responses/api-root path "/" id) {:id id})))
 
 (defn create!
   "Component ids in entity are ignored"

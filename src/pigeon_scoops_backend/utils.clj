@@ -1,12 +1,16 @@
 (ns pigeon-scoops-backend.utils
-  (:require [clojure.tools.logging :as log]
+  (:require [clojure.java.io :as io]
+            [clojure.java.shell :refer [sh]]
+            [clojure.string :as str]
+            [clojure.tools.logging :as log]
             [environ.core :refer [env]]
             [integrant.core :as ig]
             [malli.core :as m]
             [malli.transform :refer [string-transformer]]
             [next.jdbc :as jdbc]
             [pigeon-scoops-backend.units.common :as common])
-  (:import (java.time Duration)))
+  (:import (java.io IOException)
+           (java.time Duration)))
 
 (defmulti read-env! type)
 
@@ -55,6 +59,21 @@
        (slurp)
        (ig/read-string
         {:readers {'env read-env!}})))
+
+(defn- git-sha!
+  "The commit recorded when the image was built, or the one checked out"
+  []
+  (or (some-> (io/resource "git-sha") (slurp) (str/trim) (not-empty))
+      (try
+        (-> (sh "git" "rev-parse" "--short" "HEAD") :out (str/trim) (not-empty))
+        (catch IOException _
+          nil))
+      "unknown"))
+
+(defn app-version!
+  "The released version, or the git sha if this isn't a release"
+  [release-version]
+  (or (not-empty release-version) (git-sha!)))
 
 (defn init-system!
   "Starts the whole system, or only ks and what they depend on"

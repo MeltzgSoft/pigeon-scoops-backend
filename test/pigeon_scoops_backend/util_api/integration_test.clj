@@ -22,4 +22,6 @@
 
 (deftest openapi-docs-test
   (testing "documentation can be generated for every route"
-    (is (contains? (ts/fetch "/openapi.json") :paths))))
+    (let [docs (ts/fetch "/openapi.json")]
+      (is (contains? docs :paths))
+      (is (= "1.2.3-test" (get-in docs [:info :version]))))))
