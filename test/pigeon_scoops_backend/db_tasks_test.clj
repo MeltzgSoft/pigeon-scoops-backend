@@ -4,8 +4,8 @@
             [pigeon-scoops-backend.db-tasks :as db-tasks]
             [pigeon-scoops-backend.menu.db :as menu-db]
             [pigeon-scoops-backend.test-system :as ts])
-  (:import (java.sql Timestamp)
-           (java.time Instant ZonedDateTime)))
+  (:import (java.time Instant ZonedDateTime)
+           (java.util Date)))
 
 (use-fixtures :once
   ts/system-fixture
@@ -13,7 +13,7 @@
   (ts/make-roles-fixture :manage-recipes :manage-menus :manage-orders :manage-production))
 
 (defn- timestamp [^ZonedDateTime t]
-  (Timestamp/from (.toInstant t)))
+  (Date/from (.toInstant t)))
 
 (deftest expired-menus-test
   (let [now     (ZonedDateTime/now)
@@ -26,26 +26,12 @@
       (is (empty? (db-tasks/expired-menus [current no-end] now))))))
 
 (deftest recipes-to-accept-test
-  (let [items [{:menu-item/menu-id :a :menu-item/recipe-id :r1}
-               {:menu-item/menu-id :b :menu-item/recipe-id :r2}
-               {:menu-item/menu-id :a :menu-item/recipe-id :r3}]]
-    (testing "returns the recipes of items on expired menus"
-      (is (= [:r1 :r3] (db-tasks/recipes-to-accept items #{:a}))))
-    (testing "returns nothing when no menus are expired"
-      (is (= [] (db-tasks/recipes-to-accept items #{}))))))
-
-(def ^:private recipe
-  {:recipe/name         "a spicy meatball"
-   :recipe/amount       3
-   :recipe/amount-unit  :mass/lb
-   :recipe/source       "the book"
-   :recipe/instructions ["make them"]})
-
-(def ^:private menu
-  {:menu/name          "test menu"
-   :menu/active        true
-   :menu/duration      1
-   :menu/duration-type :duration/week})
+  (let [menu (fn [& recipe-ids]
+               {:menu/items (map #(hash-map :menu-item/recipe {:recipe/id %}) recipe-ids)})]
+    (testing "returns the distinct recipes on the menus"
+      (is (= [1 2 3] (db-tasks/recipes-to-accept [(menu 1 2) (menu 2 3) {}]))))
+    (testing "returns nothing when there are no menus"
+      (is (empty? (db-tasks/recipes-to-accept []))))))
 
 (defn- create! [uri body]
   (get-in (ts/test-endpoint :post uri {:use-auth? true :body body}) [:body :id]))
@@ -53,57 +39,51 @@
 (defn- menu-with-recipe!
   "Creates an active menu with a single new recipe on it, returning [menu-id recipe-id]."
   [repeats?]
-  (let [recipe-id (create! "/v1/recipes" recipe)
-        menu-id   (create! "/v1/menus" (assoc menu :menu/repeats repeats?))]
-    (create! (str "/v1/menus/" menu-id "/items") {:menu-item/recipe-id recipe-id})
-    [menu-id recipe-id]))
-
-(defn- draft-and-submitted-items!
-  "Creates a draft and a submitted order item for the recipe, returning [draft-id submitted-id]."
-  [order-id recipe-id]
-  (let [item         {:order-item/recipe-id recipe-id :order-item/amount 1 :order-item/amount-unit :volume/qt}
-        draft-id     (create! (str "/v1/orders/" order-id "/items") item)
-        submitted-id (create! (str "/v1/orders/" order-id "/items") item)]
-    (ts/test-endpoint :patch (str "/v1/orders/" order-id "/items/" submitted-id "/status")
-                      {:use-auth? true :expected-status 204 :body {:order-item/status :status/submitted}})
-    [draft-id submitted-id]))
-
-(defn- expire-menu! [db menu-id]
-  (menu-db/update-menu! db {:menu/id       (parse-uuid menu-id)
-                            :menu/end-time (.minusHours (ZonedDateTime/now) 1)}))
+  (let [recipe-id (create! "/v1/recipes" {:recipe/name   "a spicy meatball"
+                                          :recipe/amount [3 :mass/lb]
+                                          :recipe/source "the book"})]
+    [(create! "/v1/menus" {:menu/name     "test menu"
+                           :menu/active?  true
+                           :menu/repeats? repeats?
+                           :menu/duration [1 :duration/week]
+                           :menu/items    [{:menu-item/recipe {:recipe/id recipe-id}
+                                            :menu-item/sizes  [{:menu-item-size/amount [1 :volume/qt]}]}]})
+     recipe-id]))
 
 (deftest accept-orders-test
-  (let [db                         (:db/postgres state/system)
+  (let [datomic                    (:db/datomic state/system)
         [one-off-menu one-off]     (menu-with-recipe! false)
         [repeating-menu repeating] (menu-with-recipe! true)
         [current-menu current]     (menu-with-recipe! false)
-        order-id                   (create! "/v1/orders" {:user-order/note "my order"})
-        items                      (into {} (map (fn [recipe-id]
-                                                   [recipe-id (draft-and-submitted-items! order-id recipe-id)])
-                                                 [one-off repeating current]))
+        order-id                   (create! "/v1/orders"
+                                            {:user-order/note  "my order"
+                                             :user-order/items (for [recipe-id [one-off repeating current]
+                                                                     status    [:status/draft :status/submitted]]
+                                                                 {:order-item/recipe {:recipe/id recipe-id}
+                                                                  :order-item/amount [1 :volume/qt]
+                                                                  :order-item/status status})})
         fetch-menu                 #(ts/fetch (str "/v1/menus/" %))
+        repeating-before           (fetch-menu repeating-menu)
         current-before             (fetch-menu current-menu)
-        status-of                  #(->> (ts/fetch (str "/v1/orders/" order-id))
-                                         :user-order/items
-                                         (ts/find-by :order-item/id %)
-                                         :order-item/status)]
-    (expire-menu! db one-off-menu)
-    (expire-menu! db repeating-menu)
-    (db-tasks/accept-orders! db)
-    (testing "orders for recipes on expired menus are accepted"
-      (doseq [recipe-id [one-off repeating]
-              :let      [[draft-id submitted-id] (get items recipe-id)]]
-        (is (= "status/canceled" (status-of draft-id)) "draft items are canceled")
-        (is (= "status/in-progress" (status-of submitted-id)) "submitted items move to in progress")))
+        statuses                   (fn [recipe-id]
+                                     (->> (ts/fetch (str "/v1/orders/" order-id))
+                                          :user-order/items
+                                          (filter #(= recipe-id (get-in % [:order-item/recipe :recipe/id])))
+                                          (map :order-item/status)
+                                          (set)))]
+    (doseq [menu-id [one-off-menu repeating-menu]]
+      (menu-db/set-end-time! datomic menu-id (timestamp (.minusHours (ZonedDateTime/now) 1))))
+    (db-tasks/accept-orders! datomic)
+    (testing "on expired menus drafts are canceled and submitted items move to in progress"
+      (is (= #{"status/canceled" "status/in-progress"} (statuses one-off)))
+      (is (= #{"status/canceled" "status/in-progress"} (statuses repeating))))
     (testing "orders for recipes on current menus are untouched"
-      (let [[draft-id submitted-id] (get items current)]
-        (is (= "status/draft" (status-of draft-id)))
-        (is (= "status/submitted" (status-of submitted-id)))))
+      (is (= #{"status/draft" "status/submitted"} (statuses current))))
     (testing "expired menus that do not repeat are deactivated"
-      (is (false? (:menu/active (fetch-menu one-off-menu)))))
-    (testing "expired menus that repeat get a new end time"
-      (let [repeating-menu (fetch-menu repeating-menu)]
-        (is (true? (:menu/active repeating-menu)))
-        (is (.isAfter (Instant/parse (:menu/end-time repeating-menu)) (Instant/now)))))
+      (is (= {:menu/active? false} (select-keys (fetch-menu one-off-menu) [:menu/active? :menu/end-time]))))
+    (testing "expired menus that repeat only get a new end time"
+      (let [repeated (fetch-menu repeating-menu)]
+        (is (.isAfter (Instant/parse (:menu/end-time repeated)) (Instant/now)))
+        (is (= (dissoc repeating-before :menu/end-time) (dissoc repeated :menu/end-time)))))
     (testing "current menus are untouched"
       (is (= current-before (fetch-menu current-menu))))))

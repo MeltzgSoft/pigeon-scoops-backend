@@ -1,6 +1,6 @@
 (ns pigeon-scoops-backend.user-order.transforms-test
   (:require [clojure.test :refer [are deftest is testing]]
-            [pigeon-scoops-backend.user-order.transforms :refer [can-submit? infer-order-status]]))
+            [pigeon-scoops-backend.user-order.transforms :as transforms :refer [can-submit? infer-order-status]]))
 
 (deftest infer-order-status-test
   (testing "infer-order-status returns the status with the minimum index among all items"
@@ -48,3 +48,44 @@
       0 1
       3 5
       0 100)))
+
+(def ^:private sizes
+  {7 {:menu-item-size/id 7 :menu-item-size/amount [1.0 :volume/qt] :menu-item-size/available-quantity 5}
+   8 {:menu-item-size/id 8 :menu-item-size/amount [1.0 :volume/qt] :menu-item-size/available-quantity -1}})
+
+(defn- item [id status quantity & [size-id]]
+  {:order-item/id             id
+   :order-item/recipe         {:recipe/id 1}
+   :order-item/status         status
+   :order-item/amount         [quantity :volume/qt]
+   :order-item/menu-item-size {:menu-item-size/id (or size-id 7)}})
+
+(deftest item-changes-test
+  (let [[a b] [(item 1 :status/submitted 1.0) (item 2 :status/draft 1.0)]
+        added (dissoc a :order-item/id :order-item/status)]
+    (is (= [{:old a :new a}
+            {:old nil :new (assoc added :order-item/status :status/draft)}
+            {:old b :new nil}]
+           (transforms/item-changes [a b] [(dissoc a :order-item/status) added])))))
+
+(deftest stock-changes-test
+  (are [expected old new] (= expected (transforms/stock-changes sizes [{:old old :new new}]))
+    {7 2} nil (item nil :status/submitted 2.0)
+    {7 2} (item 1 :status/draft 2.0) (item 1 :status/submitted 2.0)
+    {7 -2} (item 1 :status/submitted 2.0) (item 1 :status/draft 2.0)
+    {7 -2} (item 1 :status/submitted 2.0) nil
+    {} (item 1 :status/submitted 2.0) (item 1 :status/submitted 2.0)
+    {} (item 1 :status/submitted 2.0) (item 1 :status/in-progress 2.0)
+    {} (item 1 :status/draft 2.0) nil
+    {} nil (dissoc (item nil :status/submitted 2.0) :order-item/menu-item-size))
+  (testing "changes to the same size are added up"
+    (is (= {7 1} (transforms/stock-changes sizes [{:old (item 1 :status/submitted 2.0) :new nil}
+                                                  {:old nil :new (item nil :status/submitted 3.0)}])))))
+
+(deftest stock-tx-test
+  (testing "only sizes with limited stock are updated"
+    (is (= [[:db/cas 7 :menu-item-size/available-quantity 5 3]]
+           (transforms/stock-tx sizes {7 2 8 2}))))
+  (testing "insufficient-size"
+    (is (nil? (transforms/insufficient-size sizes {7 5 8 100})))
+    (is (= 7 (transforms/insufficient-size sizes {7 6})))))

@@ -383,3 +383,28 @@
       (is (not-any? (comp exists? :shelf/id) shelves))
       (is (not-any? (comp exists? :book/id) books))
       (is (= author (datomic/retrieve-entity! *datomic* {:author/id (:author/id author)}))))))
+
+(deftest retrieve-entity!-other-kind-test
+  (let [author-id (:author/id (insert-author! "Herbert" #inst "1920-10-08"))]
+    (testing "an id is only found as the kind of entity it belongs to"
+      (is (some? (datomic/retrieve-entity! *datomic* {:author/id author-id})))
+      (is (nil? (datomic/retrieve-entity! *datomic* {:library/id author-id}))))
+    (testing "invalid-refs! returns the refs that don't exist as what they claim to be"
+      (is (= #{{:library/id author-id} {:author/id 999999999}}
+             (set (datomic/invalid-refs! *datomic*
+                                         {:shelf/books [{:book/author {:author/id author-id}}
+                                                        {:book/author {:library/id author-id}}
+                                                        {:book/author {:author/id 999999999}}]})))))))
+
+(deftest tx-data-test
+  (let [{author-id :author/id} (insert-author! "Herbert" #inst "1920-10-08")
+        library                (insert-library! author-id)
+        rename                 (fn [from to] [[:db/cas author-id :author/name from to]])
+        author-name            #(:author/name (datomic/retrieve-entity! *datomic* {:author/id author-id}))]
+    (testing "tx-data is applied with an update"
+      (datomic/update-entity! *datomic* (assoc library :library/name "East") :tx-data (rename "Herbert" "Frank"))
+      (is (= "Frank" (author-name))))
+    (testing "nothing is updated or inserted if tx-data fails"
+      (is (thrown? Exception (datomic/update-entity! *datomic* (assoc library :library/name "West") :tx-data (rename "Herbert" "X"))))
+      (is (thrown? Exception (datomic/insert-entity! *datomic* {:library/name "North"} :tx-data (rename "Herbert" "X"))))
+      (is (= ["East"] (map :library/name (datomic/list-entities! *datomic* :library)))))))

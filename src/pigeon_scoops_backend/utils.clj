@@ -111,23 +111,28 @@
         :else
         value))
 
-(defn production-manager? [request]
+(defn- has-permission? [request permission]
   (-> request
       (get-in [:claims "https://api.pigeon-scoops.com/perms"])
       (set)
-      (#(% "manage:production"))))
+      (contains? permission)))
 
-(defn combine-amounts [amounts amount-key amount-unit-key & type-discriminant-keys]
-  (as-> amounts ?
-    (group-by (comp #(update % amount-unit-key namespace)
-                    #(select-keys % (concat [amount-unit-key]
-                                            type-discriminant-keys)))
+(defn production-manager? [request]
+  (has-permission? request "manage:production"))
+
+(defn recipe-editor? [request]
+  (has-permission? request "edit:recipe"))
+
+(defn combine-amounts
+  "Sums the [qty unit] tuples under amount-key of entities that share
+  discriminant values and a type of unit"
+  [entities amount-key & discriminant-keys]
+  (as-> entities ?
+    (group-by (juxt #(select-keys % discriminant-keys)
+                    (comp namespace second amount-key))
               ?)
     (update-vals ? (partial reduce
-                            (fn [{sink-amount-unit amount-unit-key :as acc}
-                                 entity]
-                              (let [scaled-amount (common/convert (get entity amount-key)
-                                                                  (get entity amount-unit-key)
-                                                                  sink-amount-unit)]
-                                (update acc amount-key + scaled-amount)))))
+                            (fn [acc entity]
+                              (update acc amount-key
+                                      #(apply common/reduce-amounts + (concat % (amount-key entity)))))))
     (vals ?)))

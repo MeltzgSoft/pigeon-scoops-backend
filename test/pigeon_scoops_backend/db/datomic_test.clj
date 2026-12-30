@@ -42,6 +42,63 @@
     nil {:book/title "Dune"}
     nil {:db/id 42}))
 
+(deftest schema->refs-test
+  (testing "only refs to independent entities"
+    (is (= #{:book/author}
+           (datomic/schema->refs
+            [{:db/ident :shelf/books :db/valueType :db.type/ref :db/isComponent true}
+             {:db/ident :book/author :db/valueType :db.type/ref}
+             {:db/ident :book/title :db/valueType :db.type/string}])))))
+
+(deftest refs-test
+  (let [refs   #{:book/author :shelf/owner}
+        entity {:shelf/owner {:author/id 1}
+                :shelf/books [{:book/id 5 :book/author {:author/id 2}}
+                              {:book/author {:author/id 2}}
+                              {:book/author 3}]}]
+    (testing "ref-maps finds refs at any depth"
+      (is (= #{{:author/id 1} {:author/id 2}} (set (datomic/ref-maps refs entity)))))
+    (testing "refs->eids replaces them with raw ids"
+      (is (= {:shelf/owner 1
+              :shelf/books [{:book/id 5 :book/author 2} {:book/author 2} {:book/author 3}]}
+             (datomic/refs->eids refs entity))))))
+
+(deftest invalid-component-ids-test
+  (let [components {:library [:library/shelves] :shelf [:shelf/books]}
+        existing   {:library/id      1
+                    :library/shelves [{:shelf/id 2 :shelf/books [{:book/id 3}]}
+                                      {:shelf/id 4 :shelf/books []}]}
+        invalid    #(datomic/invalid-component-ids components existing {:library/id 1 :library/shelves %})]
+    (are [expected shelves] (= expected (invalid shelves))
+      ;; kept, added, edited and removed components
+      [] (:library/shelves existing)
+      [] [{:shelf/label "new" :shelf/books [{:book/title "new"}]} {:shelf/id 2 :shelf/label "x" :shelf/books [{:book/id 3}]}]
+      [] []
+      ;; not part of the entity
+      [9] [{:shelf/id 9}]
+      [9] [{:shelf/id 2 :shelf/books [{:book/id 9}]}]
+      ;; moved to another parent
+      [3] [{:shelf/id 2} {:shelf/id 4 :shelf/books [{:book/id 3}]}]
+      [3] [{:shelf/label "new" :shelf/books [{:book/id 3}]}]
+      ;; listed twice
+      [2] [{:shelf/id 2} {:shelf/id 2}])))
+
+(deftest retry-conflicts!-test
+  (let [conflict  #(throw (java.util.concurrent.ExecutionException.
+                           (ex-info "conflict" {:db/error :db.error/cas-failed})))
+        attempts  (atom 0)
+        operation (fn [conflicts]
+                    (reset! attempts 0)
+                    #(if (<= (swap! attempts inc) conflicts) (conflict) :done))]
+    (testing "retries until there is no conflict"
+      (is (= :done (datomic/retry-conflicts! :gave-up (operation 2))))
+      (is (= 3 @attempts)))
+    (testing "gives up eventually"
+      (is (= :gave-up (datomic/retry-conflicts! :gave-up (operation 100)))))
+    (testing "other exceptions are not retried"
+      (is (thrown? IllegalStateException
+                   (datomic/retry-conflicts! :gave-up #(throw (IllegalStateException.))))))))
+
 (deftest id-key?-test
   (are [expected k] (= expected (datomic/id-key? k))
     true :db/id

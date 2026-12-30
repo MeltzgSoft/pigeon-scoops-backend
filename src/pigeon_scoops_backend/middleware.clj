@@ -20,23 +20,22 @@
                         (update :body (comp doall-deep remove-nil-keys)))))})
 
 (defn wrap-owner
-  ([id-key table find-by-id]
-   (wrap-owner id-key table find-by-id nil?))
-  ([id-key table find-by-id allow-admin-access-fn]
-   {:name        (keyword (str *ns*) (str (name table)))
-    :description (str "Middleware to check if a request user is an" table " owner")
-    :wrap        (fn [handler db]
-                   (fn [request]
-                     (let [uid       (-> request :claims :sub)
-                           entity-id (-> request :parameters :path id-key)
-                           entity    (find-by-id db entity-id)]
-                       (if (or (= ((keyword (name table) "user-id") entity) uid)
-                               (allow-admin-access-fn request))
-                         (handler request)
-                         (-> (rr/response {:message (str "Operation requires " (name table) " ownership")
-                                           :data    (str "entity-id " entity-id)
-                                           :type    :authorization-required})
-                             (rr/status 401))))))}))
+  "find-owner! takes the datomic component and an entity id, and returns the auth
+  id of the user that owns the entity"
+  [id-key table find-owner! allow-admin-access-fn]
+  {:name        (keyword (str *ns*) (str (name table)))
+   :description (str "Middleware to check if a request user is an" table " owner")
+   :wrap        (fn [handler]
+                  (fn [{::keys [datomic] :as request}]
+                    (let [uid       (-> request :claims :sub)
+                          entity-id (-> request :parameters :path id-key)]
+                      (if (or (and uid (= uid (find-owner! datomic entity-id)))
+                              (allow-admin-access-fn request))
+                        (handler request)
+                        (-> (rr/response {:message (str "Operation requires " (name table) " ownership")
+                                          :data    (str "entity-id " entity-id)
+                                          :type    :authorization-required})
+                            (rr/status 401))))))})
 
 (defn wrap-with-permission
   ([permission]

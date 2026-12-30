@@ -65,26 +65,28 @@
              {:alg        :RS256
               :public-key (.getPublic test-key-pair)}}})
 
+(defn request [method uri {:keys [use-other-user params use-auth? body]}]
+  (let [user  (if use-other-user (second @test-users) (first @test-users))
+        token (or (if use-other-user (second @tokens) (first @tokens))
+                  (make-test-token user))]
+    (-> (mock/request method uri params)
+        (cond-> use-auth? (mock/header :authorization (str "Bearer " token))
+                body (mock/json-body body)))))
+
 (defn test-endpoint
   ([method uri]
    (test-endpoint method uri nil))
-  ([method uri {:keys [use-other-user params use-auth? body expected-status]}]
+  ([method uri {:keys [expected-status] :as opts}]
    (let [expected-status (or expected-status (method {:delete 204
                                                       :get    200
                                                       :post   201
                                                       :put    204}))
          app             (-> state/system :server/routes)
-         user            (if use-other-user (second @test-users) (first @test-users))
-         token           (or (if use-other-user (second @tokens) (first @tokens))
-                             (make-test-token user))
-         request         (-> (mock/request method uri params)
-                             (cond-> use-auth? (mock/header :authorization (str "Bearer " token))
-                                     body (mock/json-body body)))
-         response        (update (app request) :body #(try
-                                                        (m/decode "application/json" %)
-                                                        (catch Exception e
-                                                          (println "FAILED TO DECODE" (pr-str %))
-                                                          (throw e))))]
+         response        (update (app (request method uri opts)) :body #(try
+                                                                          (m/decode "application/json" %)
+                                                                          (catch Exception e
+                                                                            (println "FAILED TO DECODE" (pr-str %))
+                                                                            (throw e))))]
      (is (= expected-status (:status response))
          (str (name method) " " uri " => " (:status response) " " (pr-str (:body response))))
      response)))

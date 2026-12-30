@@ -1,5 +1,5 @@
 (ns pigeon-scoops-backend.schema-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.test :refer [are deftest is testing]]
             [malli.core :as m]
             [pigeon-scoops-backend.recipe.schema :as recipe-schema]
             [pigeon-scoops-backend.schema :as schema]))
@@ -35,14 +35,10 @@
       (is (not (m/validate sub {}))))))
 
 (deftest ingredient-schema-test
-  (let [base {:ingredient/id          (random-uuid)
-              :ingredient/recipe-id   (random-uuid)
-              :ingredient/amount      1.0
-              :ingredient/amount-unit :mass/g}]
-    (testing "an ingredient must be exactly one of a grocery or recipe ingredient"
-      (is (m/validate recipe-schema/ingredient (assoc base :ingredient/ingredient-grocery-id (random-uuid))))
-      (is (m/validate recipe-schema/ingredient (assoc base :ingredient/ingredient-recipe-id (random-uuid))))
-      (is (not (m/validate recipe-schema/ingredient (assoc base
-                                                           :ingredient/ingredient-grocery-id (random-uuid)
-                                                           :ingredient/ingredient-recipe-id (random-uuid)))))
-      (is (not (m/validate recipe-schema/ingredient base))))))
+  (testing "an ingredient must be exactly one of a grocery or recipe"
+    (are [valid? ref] (= valid? (m/validate recipe-schema/ingredient {:ingredient/amount     [1.0 :mass/g]
+                                                                      :ingredient/ingredient ref}))
+      true {:grocery/id 1}
+      true {:recipe/id 1}
+      false {:grocery/id 1 :recipe/id 1}
+      false {})))

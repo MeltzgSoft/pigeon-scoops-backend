@@ -3,7 +3,7 @@
 
 (def create-response
   [:map
-   [:id :uuid]])
+   [:id :int]])
 
 (defn update-options [attr-schema opts]
   (if (= 2 (count attr-schema))

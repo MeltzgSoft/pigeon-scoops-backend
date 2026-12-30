@@ -15,3 +15,6 @@
 (def all-units-enum
   (vec (concat [:enum] (mapcat rest [common-enum mass-enum volume-enum]))))
 
+(def amount
+  "A positive [qty unit] tuple"
+  [:tuple [:and :double [:> 0]] all-units-enum])

@@ -106,62 +106,6 @@
       (recur (make-request! :post "/v1/account" {:auth true})
              (inc attempts)))))
 
-(defn- entity-id [entity]
-  (some (fn [[k v]] (when (= "id" (name k)) v)) entity))
-
-(defn- load-entities!
-  "POSTs each entity to route after swapping any old ids it references for new
-  ones. Records old id -> new id in the ids atom and returns the entities with
-  :new-id assoc'd."
-  [ids route entities]
-  (mapv (fn [entity]
-          (let [new-id (-> (make-request! :post (str "/v1/" route)
-                                          {:auth true :body (update-vals entity #(get @ids % %))})
-                           :body
-                           :id)]
-            (swap! ids assoc (entity-id entity) new-id)
-            (assoc entity :new-id new-id)))
-        entities))
-
-(defn- load-children!
-  "Loads the child entities of an already loaded entity, recursively.
-  children is a seq of [child-key route-suffix grandchildren]."
-  [ids route entity children]
-  (reduce (fn [entity [child-key suffix grandchildren]]
-            (let [child-route (str route "/" (:new-id entity) "/" suffix)]
-              (->> (child-key entity)
-                   (load-entities! ids child-route)
-                   (mapv #(load-children! ids child-route % grandchildren))
-                   (assoc entity child-key))))
-          entity
-          children))
-
-(def ^:private seed-plan
-  "[seed-key route children], in dependency order."
-  [[:grocery "groceries" [[:grocery/units "units"]]]
-   [:recipe "recipes" [[:recipe/ingredients "ingredients"]]]
-   [:menu "menus" [[:menu/items "items" [[:menu-item/sizes "sizes"]]]]]
-   [:user-order "orders" [[:user-order/items "items"]]]])
-
-(defn load-seed-data!
-  "Loads the seed data through the API. Every top level entity is created
-  before any children so references between them (e.g. recipe ingredients)
-  resolve. Returns a map of seed id -> new id."
-  []
-  (let [seed   (-> "dev/resources/seed.edn" (slurp) (edn/read-string))
-        ids    (atom {})
-        loaded (into {} (for [[k route] seed-plan]
-                          [k (load-entities! ids route (k seed))]))
-        loaded (reduce (fn [acc [k route children]]
-                         (update acc k (partial mapv #(load-children! ids route % children))))
-                       loaded
-                       seed-plan)]
-    (doseq [order (:user-order loaded)
-            item  (:user-order/items order)]
-      (make-request! :patch (str "/v1/orders/" (:new-id order) "/items/" (:new-id item) "/status")
-                     {:auth true :body {:order-item/status :status/complete}}))
-    @ids))
-
 (defn- seed-amount
   "Converts a seed amount/unit pair into a datomic [qty unit-keyword] tuple."
   [amount unit]
@@ -347,7 +291,7 @@
   (if (.exists (io/file users-config))
     (load-test-user!)
     (make-test-users! 1))
-  (load-seed-data!))
+  (load-datomic-seed-data!))
 
 (ig-repl/set-prep!
  (fn []
@@ -396,7 +340,6 @@
   (init-app!))
 
 (comment
-  (load-datomic-seed-data!)
   (map #(auth0/delete-user! (:auth/auth0 state/system) (:user_id %))
        (filter #(str/starts-with? (:email %) "integration-test")
                (auth0/get-users! (:auth/auth0 state/system))))

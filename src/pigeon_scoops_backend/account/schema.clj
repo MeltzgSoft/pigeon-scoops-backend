@@ -7,7 +7,8 @@
 
 (def account
   [:map
-   [:account/id :string]
+   [:account/id :int]
+   [:account/auth-id :string]
    [:account/name :string]
    [:account/roles [:vector roles-enum]]])
 

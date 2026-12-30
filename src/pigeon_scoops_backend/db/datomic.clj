@@ -31,6 +31,15 @@
        (filter :db/isComponent)
        (group-idents-by-namespace)))
 
+(defn schema->refs
+  "Set of the idents of ref attributes pointing at independent entities"
+  [schema]
+  (->> schema
+       (filter #(and (= :db.type/ref (:db/valueType %))
+                     (not (:db/isComponent %))))
+       (map :db/ident)
+       (set)))
+
 (defn entity-namespace [entity]
   (let [namespaces (->> entity
                         (keys)
@@ -104,6 +113,51 @@
        (take-while seq)
        (apply concat)))
 
+(defn component-links
+  "Every [parent-id component-id] in the entity, for components that have an id"
+  [component-map entity]
+  (->> (extract-components component-map entity)
+       (cons entity)
+       (mapcat (fn [parent]
+                 (->> (direct-components component-map parent)
+                      (keep entity-id)
+                      (map (partial vector (entity-id parent))))))))
+
+(defn invalid-component-ids
+  "Ids of the components in updated that aren't under the same parent in
+  existing, or are listed more than once. Writing these would let an entity take
+  over another entity's components."
+  [component-map existing updated]
+  (let [links (component-links component-map updated)]
+    (->> (concat (remove (set (component-links component-map existing)) links)
+                 (keep (fn [[link n]] (when (< 1 n) link)) (frequencies links)))
+         (map second)
+         (distinct))))
+
+(defn ref-maps
+  "All the {:x/id id} values of ref attributes in the entity, at any depth"
+  [refs entity]
+  (->> (tree-seq coll? seq entity)
+       (filter map?)
+       (mapcat #(vals (select-keys % refs)))
+       (filter map?)
+       (distinct)))
+
+(defn refs->eids
+  "Replaces the {:x/id id} values of ref attributes, the shape entities are read
+  in, with the raw ids insert-entity! needs"
+  [refs entity]
+  (w/postwalk
+   (fn [val]
+     (if (map? val)
+       (reduce (fn [m ref]
+                 (cond-> m
+                   (map? (ref m)) (update ref entity-id)))
+               val
+               refs)
+       val))
+   entity))
+
 (defn omitted-attribute-retractions
   "Retractions for the attributes existing has that updated left out, on the
   entity and on each component kept by id. Component attributes are left to
@@ -125,21 +179,32 @@
                           (= "deleted?" (name attr))))]
       [:db/retract eid attr])))
 
-(defn retrieve-entity! [{:keys [conn]} entity & opts]
+(defn retrieve-entity!
+  "nil when the id doesn't exist or belongs to another kind of entity"
+  [{:keys [conn]} entity & opts]
   (let [db                         (d/db conn)
         {:keys [include-deleted?]} (apply hash-map opts)
         entity-id                  (entity-id entity)
-        entity-namespace           (entity-namespace entity)
+        expected-namespace         (entity-namespace entity)
         entity                     (d/q '[:find (pull ?entity-id [*]) .
                                           :in $ ?entity-id]
                                         db
                                         entity-id)]
     (when (and (seq (dissoc entity :db/id))
+               (= expected-namespace (entity-namespace entity))
                (or include-deleted?
-                   (not ((keyword entity-namespace "deleted?") entity))))
+                   (not ((keyword expected-namespace "deleted?") entity))))
       (->entity-ids db entity))))
 
-(defn insert-entity! [{:keys [conn] :as datomic} entity]
+(defn invalid-refs!
+  "The entity's ref values that don't point at an entity of the kind they name"
+  [{:keys [refs] :as datomic} entity]
+  (remove #(retrieve-entity! datomic % :include-deleted? true)
+          (ref-maps refs entity)))
+
+(defn insert-entity!
+  ":tx-data is transacted along with the entity"
+  [{:keys [conn] :as datomic} entity & {:keys [tx-data]}]
   (let [tmp-id "new-id"
         ens    (entity-namespace entity)
         entity (remove-ids (d/db conn) entity)]
@@ -148,13 +213,14 @@
      {(keyword ens "id")
       (get-in @(d/transact
                 conn
-                [(assoc entity :db/id tmp-id)])
+                (conj (vec tx-data) (assoc entity :db/id tmp-id)))
               [:tempids tmp-id])})))
 
 (defn update-entity!
   "Replaces the stored entity with entity, which must be complete: attributes
   and components it leaves out are retracted. Returns nil without writing when
-  the entity does not exist, or is soft deleted and :include-deleted? is not set"
+  the entity does not exist, or is soft deleted and :include-deleted? is not set.
+  :tx-data is transacted along with the update."
   [{:keys [conn components] :as datomic} entity & opts]
   (let [db (d/db conn)]
     (when-let [existing-entity (some->> (apply retrieve-entity! datomic entity opts)
@@ -164,12 +230,14 @@
             remaining-component-ids (->> (extract-components component-map updated-entity)
                                          (keep :db/id)
                                          (set))
+            {:keys [tx-data]}       (apply hash-map opts)
             to-retract              (->> (extract-components component-map existing-entity)
                                          (map :db/id)
                                          (remove remaining-component-ids)
                                          (map #(vector :db/retractEntity %)))]
         @(d/transact conn (-> (vec to-retract)
                               (into (omitted-attribute-retractions component-map existing-entity updated-entity))
+                              (into tx-data)
                               (conj updated-entity)))
         (apply retrieve-entity! datomic entity opts)))))
 
@@ -211,6 +279,29 @@
       @(d/transact conn
                    [[:db/retractEntity entity-id]]))))
 
+(defn- cas-failed? [exception]
+  (->> exception
+       (iterate ex-cause)
+       (take-while some?)
+       (some (comp (partial = :db.error/cas-failed) :db/error ex-data))
+       (boolean)))
+
+(defn retry-conflicts!
+  "Runs operation, which reads and then transacts with :db/cas, again if what it
+  read was changed before it transacted. Returns on-conflict if it keeps losing."
+  [on-conflict operation]
+  (loop [attempts 5]
+    (let [result (try
+                   (operation)
+                   (catch Exception exception
+                     (if (cas-failed? exception)
+                       ::conflict
+                       (throw exception))))]
+      (cond
+        (not= ::conflict result) result
+        (< 1 attempts) (recur (dec attempts))
+        :else on-conflict))))
+
 (defmethod ig/init-key :db/datomic
   [_ {:keys [db-url connection-max-attempts connection-retry-delay-ms schema] :as config}]
   (let [schema (or schema loaded-schema)]
@@ -223,6 +314,7 @@
                 :conn conn
                 :schema schema
                 :components (schema->components schema)
+                :refs (schema->refs schema)
                 :indices (schema->indices schema))))
      {:max-attempts connection-max-attempts
       :delay-ms     connection-retry-delay-ms})))

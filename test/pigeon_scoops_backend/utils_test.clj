@@ -126,77 +126,62 @@
 
 (deftest combine-amounts-test
   (testing "empty input returns empty"
-    (is (nil? (utils/combine-amounts [] :entity/amount :entity/amount-unit :entity/id))))
+    (is (nil? (utils/combine-amounts [] :entity/amount :entity/id))))
   (testing "single item passes through unchanged"
-    (is (= [{:entity/id "a" :entity/amount 5 :entity/amount-unit :mass/kg}]
-           (utils/combine-amounts [{:entity/id "a" :entity/amount 5 :entity/amount-unit :mass/kg}]
-                                  :entity/amount :entity/amount-unit :entity/id))))
+    (is (= [{:entity/id "a" :entity/amount [5 :mass/kg]}]
+           (utils/combine-amounts [{:entity/id "a" :entity/amount [5 :mass/kg]}]
+                                  :entity/amount :entity/id))))
   (testing "two items with same unit and discriminant are summed"
-    (is (= [{:entity/id "a" :entity/amount 7 :entity/amount-unit :mass/kg}]
-           (utils/combine-amounts [{:entity/id "a" :entity/amount 3 :entity/amount-unit :mass/kg}
-                                   {:entity/id "a" :entity/amount 4 :entity/amount-unit :mass/kg}]
-                                  :entity/amount :entity/amount-unit :entity/id))))
+    (is (= [{:entity/id "a" :entity/amount [7 :mass/kg]}]
+           (utils/combine-amounts [{:entity/id "a" :entity/amount [3 :mass/kg]}
+                                   {:entity/id "a" :entity/amount [4 :mass/kg]}]
+                                  :entity/amount :entity/id))))
   (testing "nil discriminant key values group together"
-    (is (= 1 (count (utils/combine-amounts [{:entity/amount 1 :entity/amount-unit :mass/kg}
-                                            {:entity/amount 2 :entity/amount-unit :mass/kg}]
-                                           :entity/amount :entity/amount-unit :entity/id)))))
+    (is (= 1 (count (utils/combine-amounts [{:entity/amount [1 :mass/kg]}
+                                            {:entity/amount [2 :mass/kg]}]
+                                           :entity/amount :entity/id)))))
   (testing "different discriminants produce separate groups"
-    (is (= 2 (count (utils/combine-amounts [{:entity/id "a" :entity/amount 1 :entity/amount-unit :mass/kg}
-                                            {:entity/id "b" :entity/amount 2 :entity/amount-unit :mass/kg}]
-                                           :entity/amount :entity/amount-unit :entity/id)))))
+    (is (= 2 (count (utils/combine-amounts [{:entity/id "a" :entity/amount [1 :mass/kg]}
+                                            {:entity/id "b" :entity/amount [2 :mass/kg]}]
+                                           :entity/amount :entity/id)))))
   (testing "mixed units within same discriminant group are converted to the sink unit"
-    (let [[result] (utils/combine-amounts [{:entity/id "a" :entity/amount 1 :entity/amount-unit :mass/kg}
-                                           {:entity/id "a" :entity/amount 1000 :entity/amount-unit :mass/g}]
-                                          :entity/amount :entity/amount-unit :entity/id)]
-      (is (= :mass/kg (:entity/amount-unit result)))
-      (is (< (abs (- 2.0 (:entity/amount result))) 0.0001))))
+    (let [[result] (utils/combine-amounts [{:entity/id "a" :entity/amount [1 :mass/kg]}
+                                           {:entity/id "a" :entity/amount [1000 :mass/g]}]
+                                          :entity/amount :entity/id)]
+      (is (= :mass/kg (second (:entity/amount result))))
+      (is (< (abs (- 2.0 (first (:entity/amount result)))) 0.0001))))
   (testing "A list of amounts can be combined by discriminant keys and unit type"
     (is (= (utils/combine-amounts [{:entity/entity-discriminant-key-1 "good stuff"
-                                    :entity/amount                    1
-                                    :entity/amount-unit               :mass/kg}
+                                    :entity/amount                    [1 :mass/kg]}
                                    {:entity/entity-discriminant-key-1 "good stuff"
-                                    :entity/amount                    2.2
-                                    :entity/amount-unit               :mass/lb}
+                                    :entity/amount                    [2.2 :mass/lb]}
                                    {:entity/entity-discriminant-key-1 "good stuff"
-                                    :entity/amount                    2
-                                    :entity/amount-unit               :volume/gal}
+                                    :entity/amount                    [2 :volume/gal]}
                                    {:entity/entity-discriminant-key-1 "other stuff"
-                                    :entity/amount                    3
-                                    :entity/amount-unit               :mass/kg}
+                                    :entity/amount                    [3 :mass/kg]}
                                    {:entity/entity-discriminant-key-1 "other stuff"
-                                    :entity/amount                    3
-                                    :entity/amount-unit               :mass/kg}
+                                    :entity/amount                    [3 :mass/kg]}
                                    {:entity/entity-discriminant-key-2 "other stuff"
-                                    :entity/amount                    3
-                                    :entity/amount-unit               :mass/kg}
+                                    :entity/amount                    [3 :mass/kg]}
                                    {:entity/entity-discriminant-key-2 "other stuff"
-                                    :entity/amount                    3
-                                    :entity/amount-unit               :mass/kg}
+                                    :entity/amount                    [3 :mass/kg]}
                                    {:entity/entity-discriminant-key-1 "good stuff"
                                     :entity/entity-discriminant-key-2 "other stuff"
-                                    :entity/amount                    2
-                                    :entity/amount-unit               :volume/gal}
+                                    :entity/amount                    [2 :volume/gal]}
                                    {:entity/entity-discriminant-key-1 "good stuff"
                                     :entity/entity-discriminant-key-2 "other stuff"
-                                    :entity/amount                    2
-                                    :entity/amount-unit               :volume/qt}]
+                                    :entity/amount                    [2 :volume/qt]}]
                                   :entity/amount
-                                  :entity/amount-unit
                                   :entity/entity-discriminant-key-1
                                   :entity/entity-discriminant-key-2)
            [{:entity/entity-discriminant-key-1 "good stuff"
-             :entity/amount                    1.9979024
-             :entity/amount-unit               :mass/kg}
+             :entity/amount                    [1.9979024 :mass/kg]}
             {:entity/entity-discriminant-key-1 "good stuff"
-             :entity/amount                    2
-             :entity/amount-unit               :volume/gal}
+             :entity/amount                    [2 :volume/gal]}
             {:entity/entity-discriminant-key-1 "other stuff"
-             :entity/amount                    6
-             :entity/amount-unit               :mass/kg}
+             :entity/amount                    [6 :mass/kg]}
             {:entity/entity-discriminant-key-2 "other stuff"
-             :entity/amount                    6
-             :entity/amount-unit               :mass/kg}
+             :entity/amount                    [6 :mass/kg]}
             {:entity/entity-discriminant-key-1 "good stuff"
              :entity/entity-discriminant-key-2 "other stuff"
-             :entity/amount                    2.5
-             :entity/amount-unit               :volume/gal}]))))
+             :entity/amount                    [2.5 :volume/gal]}]))))

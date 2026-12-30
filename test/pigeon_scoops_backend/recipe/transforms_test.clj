@@ -4,16 +4,13 @@
 
 (def recipe
   {:recipe/name         "a spicy meatball"
-   :recipe/amount       1
-   :recipe/amount-unit  :volume/qt
+   :recipe/amount       [1 :volume/qt]
    :recipe/source       "the book"
    :recipe/instructions ["make them"]
-   :recipe/ingredients  [{:ingredient/id          "foo"
-                          :ingredient/amount      3
-                          :ingredient/amount-unit :mass/kg}
-                         {:ingredient/id          "bar"
-                          :ingredient/amount      2
-                          :ingredient/amount-unit :common/unit}]})
+   :recipe/ingredients  [{:ingredient/id     "foo"
+                          :ingredient/amount [3 :mass/kg]}
+                         {:ingredient/id     "bar"
+                          :ingredient/amount [2 :common/unit]}]})
 
 (deftest anonymize-mystery-recipe-test
   (testing "non-mystery recipe is returned unchanged"
@@ -21,7 +18,7 @@
   (testing "nil is returned unchanged"
     (is (nil? (transforms/anonymize-mystery-recipe nil))))
   (testing "mystery recipe hides name, description, and removes instructions and ingredients"
-    (let [mystery (assoc recipe :recipe/is-mystery true
+    (let [mystery (assoc recipe :recipe/mystery? true
                          :recipe/description "secret")
           result  (transforms/anonymize-mystery-recipe mystery)]
       (is (= "?????" (:recipe/name result)))
@@ -31,38 +28,36 @@
 
 (deftest scale-recipe-test
   (testing "A recipe can be scaled up and down"
-    (are [recipe amount amount-unit expected]
-         (= (transforms/scale-recipe recipe amount amount-unit) expected)
-      recipe 3 :volume/qt {:recipe/name         "a spicy meatball"
-                           :recipe/amount       3
-                           :recipe/amount-unit  :volume/qt
-                           :recipe/source       "the book"
-                           :recipe/instructions ["make them"]
-                           :recipe/ingredients  [{:ingredient/id          "foo"
-                                                  :ingredient/amount      9.0
-                                                  :ingredient/amount-unit :mass/kg}
-                                                 {:ingredient/id          "bar"
-                                                  :ingredient/amount      6.0
-                                                  :ingredient/amount-unit :common/unit}]}
-      recipe 0.5 :volume/qt {:recipe/name         "a spicy meatball"
-                             :recipe/amount       0.5
-                             :recipe/amount-unit  :volume/qt
+    (are [recipe amount expected]
+         (= (transforms/scale-recipe recipe amount) expected)
+      recipe [3 :volume/qt] {:recipe/name         "a spicy meatball"
+                             :recipe/amount       [3 :volume/qt]
                              :recipe/source       "the book"
                              :recipe/instructions ["make them"]
-                             :recipe/ingredients  [{:ingredient/id          "foo"
-                                                    :ingredient/amount      1.5
-                                                    :ingredient/amount-unit :mass/kg}
-                                                   {:ingredient/id          "bar"
-                                                    :ingredient/amount      1.0
-                                                    :ingredient/amount-unit :common/unit}]}
-      recipe 4 :volume/c {:recipe/name         "a spicy meatball"
-                          :recipe/amount       4
-                          :recipe/amount-unit  :volume/c
-                          :recipe/source       "the book"
-                          :recipe/instructions ["make them"]
-                          :recipe/ingredients  [{:ingredient/id          "foo"
-                                                 :ingredient/amount      3.0
-                                                 :ingredient/amount-unit :mass/kg}
-                                                {:ingredient/id          "bar"
-                                                 :ingredient/amount      2.0
-                                                 :ingredient/amount-unit :common/unit}]})))
+                             :recipe/ingredients  [{:ingredient/id     "foo"
+                                                    :ingredient/amount [9.0 :mass/kg]}
+                                                   {:ingredient/id     "bar"
+                                                    :ingredient/amount [6.0 :common/unit]}]}
+      recipe [0.5 :volume/qt] {:recipe/name         "a spicy meatball"
+                               :recipe/amount       [0.5 :volume/qt]
+                               :recipe/source       "the book"
+                               :recipe/instructions ["make them"]
+                               :recipe/ingredients  [{:ingredient/id     "foo"
+                                                      :ingredient/amount [1.5 :mass/kg]}
+                                                     {:ingredient/id     "bar"
+                                                      :ingredient/amount [1.0 :common/unit]}]}
+      recipe [4 :volume/c] {:recipe/name         "a spicy meatball"
+                            :recipe/amount       [4 :volume/c]
+                            :recipe/source       "the book"
+                            :recipe/instructions ["make them"]
+                            :recipe/ingredients  [{:ingredient/id     "foo"
+                                                   :ingredient/amount [3.0 :mass/kg]}
+                                                  {:ingredient/id     "bar"
+                                                   :ingredient/amount [2.0 :common/unit]}]})))
+
+(deftest sort-instructions-test
+  (is (= [1 5 9] (->> {:recipe/instructions [{:instruction/ordinal 9} {:instruction/ordinal 1} {:instruction/ordinal 5}]}
+                      (transforms/sort-instructions)
+                      (:recipe/instructions)
+                      (map :instruction/ordinal))))
+  (is (= {} (transforms/sort-instructions {}))))

@@ -5,124 +5,108 @@
 ;; the first user manages groceries, the second has no permissions
 (use-fixtures :once ts/system-fixture (ts/make-account-fixture) (ts/make-roles-fixture [:manage-groceries] []))
 
-(def grocery
-  {:grocery/name "orange" :grocery/department :department/produce})
-
-(def updated-grocery
-  (assoc grocery :grocery/name "lime"))
-
 (def grocery-unit
-  {:grocery-unit/source         "store"
-   :grocery-unit/unit-cost      3.3
-   :grocery-unit/unit-mass      420
-   :grocery-unit/unit-mass-type :mass/kg})
+  {:grocery-unit/source    "store"
+   :grocery-unit/unit-cost 3.3
+   :grocery-unit/unit-mass [420 :mass/kg]})
 
-(def updated-grocery-unit
-  (assoc grocery-unit
-         :grocery-unit/unit-common-type :common/unit
-         :grocery-unit/unit-common 1000))
+(def grocery
+  {:grocery/name       "orange"
+   :grocery/department :department/produce
+   :grocery/units      [grocery-unit]})
 
-(defn- grocery-json [g]
-  (update g :grocery/department ts/kw->str))
+(def ^:private unit-json
+  {:grocery-unit/source    "store"
+   :grocery-unit/unit-cost 3.3
+   :grocery-unit/unit-mass [420.0 "mass/kg"]})
 
-(defn- grocery-unit-json [u]
-  (-> u
-      (update :grocery-unit/unit-cost double)
-      (update :grocery-unit/unit-mass double)
-      (update :grocery-unit/unit-mass-type ts/kw->str)
-      (cond-> (:grocery-unit/unit-common u) (update :grocery-unit/unit-common double)
-              (:grocery-unit/unit-common-type u) (update :grocery-unit/unit-common-type ts/kw->str))))
-
-(deftest groceries-list-test
-  (testing "List groceries"
-    (let [grocery-id     (get-in (ts/test-endpoint :post "/v1/groceries" {:use-auth? true :body grocery}) [:body :id])
-          {:keys [body]} (ts/test-endpoint :get "/v1/groceries" {:use-auth? true})]
-      (is (vector? body))
-      (is (ts/subset? (grocery-json grocery) (ts/find-by :grocery/id grocery-id body))))))
+(defn- create-grocery! [body]
+  (str "/v1/groceries/" (get-in (ts/test-endpoint :post "/v1/groceries" {:use-auth? true :body body}) [:body :id])))
 
 (deftest groceries-crud-test
-  (let [grocery-id      (atom nil)
-        grocery-unit-id (atom nil)
-        fetch-grocery   #(ts/fetch (str "/v1/groceries/" @grocery-id))]
-    (testing "create grocery"
-      (let [{:keys [body]} (ts/test-endpoint :post "/v1/groceries" {:use-auth? true :body grocery})]
-        (reset! grocery-id (:id body))
-        (let [created (fetch-grocery)]
-          (is (= @grocery-id (:grocery/id created)))
-          (is (ts/subset? (grocery-json grocery) created))
-          (is (empty? (:grocery/units created))))))
-    (testing "update grocery"
-      (ts/test-endpoint :put (str "/v1/groceries/" @grocery-id) {:use-auth? true :body updated-grocery})
-      (is (ts/subset? (grocery-json updated-grocery) (fetch-grocery))))
-    (testing "create grocery-unit"
-      (let [{:keys [body]} (ts/test-endpoint :post (str "/v1/groceries/" @grocery-id "/units") {:use-auth? true :body grocery-unit})]
-        (reset! grocery-unit-id (:id body))
-        (let [units (:grocery/units (fetch-grocery))]
-          (is (= 1 (count units)))
-          (is (ts/subset? (assoc (grocery-unit-json grocery-unit)
-                                 :grocery-unit/id @grocery-unit-id
-                                 :grocery-unit/grocery-id @grocery-id)
-                          (first units))))))
-    (testing "update grocery-unit"
-      (ts/test-endpoint :put (str "/v1/groceries/" @grocery-id "/units/" @grocery-unit-id) {:use-auth? true :body updated-grocery-unit})
-      (let [units (:grocery/units (fetch-grocery))]
-        (is (= 1 (count units)))
-        (is (ts/subset? (assoc (grocery-unit-json updated-grocery-unit)
-                               :grocery-unit/id @grocery-unit-id)
-                        (first units)))))
-    (testing "delete grocery-unit"
-      (ts/test-endpoint :delete (str "/v1/groceries/" @grocery-id "/units/" @grocery-unit-id) {:use-auth? true})
-      (is (empty? (:grocery/units (fetch-grocery)))))
+  (let [uri           (create-grocery! grocery)
+        fetch-grocery #(ts/fetch uri)
+        put!          #(ts/test-endpoint :put uri {:use-auth? true :body %})
+        created       (fetch-grocery)
+        [unit]        (:grocery/units created)]
+    (testing "create grocery with its units"
+      (is (ts/subset? {:grocery/name "orange" :grocery/department "department/produce"} created))
+      (is (= [unit-json] (map #(dissoc % :grocery-unit/id) (:grocery/units created)))))
+    (testing "a grocery can be created without units"
+      (is (= [] (:grocery/units (ts/fetch (create-grocery! (dissoc grocery :grocery/units)))))))
+    (testing "groceries are listed without units"
+      (is (= (dissoc created :grocery/units)
+             (ts/find-by :grocery/id (:grocery/id created) (ts/fetch "/v1/groceries")))))
+    (testing "what was read can be written back unchanged"
+      (put! created)
+      (is (= created (fetch-grocery))))
+    (testing "update grocery, edit a unit and add another"
+      (put! (assoc created
+                   :grocery/name "lime"
+                   :grocery/units [(assoc unit :grocery-unit/unit-common [1000 :common/unit])
+                                   (assoc grocery-unit :grocery-unit/source "market")]))
+      (let [{:grocery/keys [name units]} (fetch-grocery)]
+        (is (= "lime" name))
+        (is (= 2 (count units)))
+        (is (= (assoc unit :grocery-unit/unit-common [1000.0 "common/unit"])
+               (ts/find-by :grocery-unit/id (:grocery-unit/id unit) units)))))
+    (testing "units and attributes left out are removed"
+      (put! (assoc created :grocery/units [(dissoc unit :grocery-unit/unit-mass)]))
+      (is (= [(dissoc unit :grocery-unit/unit-mass)] (:grocery/units (fetch-grocery))))
+      (put! (dissoc created :grocery/units))
+      (is (= [] (:grocery/units (fetch-grocery)))))
     (testing "delete grocery"
-      (ts/test-endpoint :delete (str "/v1/groceries/" @grocery-id) {:use-auth? true})
-      (is (nil? (ts/find-by :grocery/id @grocery-id (ts/fetch "/v1/groceries")))))))
+      (ts/test-endpoint :delete uri {:use-auth? true})
+      (is (nil? (ts/find-by :grocery/id (:grocery/id created) (ts/fetch "/v1/groceries"))))
+      (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}))))
+
+(deftest groceries-invalid-component-test
+  (let [uri       (create-grocery! grocery)
+        other-uri (create-grocery! grocery)
+        before    (ts/fetch uri)
+        other     (ts/fetch other-uri)
+        [unit]    (:grocery/units before)]
+    (doseq [[label units] [["another grocery's unit" (:grocery/units other)]
+                           ["the same unit twice" [unit unit]]
+                           ["a unit that doesn't exist" [(assoc unit :grocery-unit/id 999999999)]]]]
+      (testing (str "a grocery cannot be given " label)
+        (is (= "invalid-component"
+               (get-in (ts/test-endpoint :put uri {:use-auth?       true
+                                                   :expected-status 400
+                                                   :body            (assoc before :grocery/units units)})
+                       [:body :type])))
+        (is (= before (ts/fetch uri)))
+        (is (= other (ts/fetch other-uri)))))))
 
 (deftest groceries-public-view-test
-  (let [grocery-id (get-in (ts/test-endpoint :post "/v1/groceries" {:use-auth? true :body grocery}) [:body :id])
-        public     (assoc (grocery-json grocery) :grocery/id grocery-id)]
-    (ts/test-endpoint :post (str "/v1/groceries/" grocery-id "/units") {:use-auth? true :body grocery-unit})
+  (let [uri    (create-grocery! grocery)
+        id     (:grocery/id (ts/fetch uri))
+        public {:grocery/id id :grocery/name "orange" :grocery/department "department/produce"}]
     (testing "users with view permission see the full grocery"
-      (is (= 1 (count (:grocery/units (ts/fetch (str "/v1/groceries/" grocery-id)))))))
+      (is (= 1 (count (:grocery/units (ts/fetch uri))))))
     (testing "users without view permission only see public keys"
-      (is (= public (ts/fetch (str "/v1/groceries/" grocery-id) {:use-other-user true})))
-      (is (= public (ts/find-by :grocery/id grocery-id (ts/fetch "/v1/groceries" {:use-other-user true})))))
+      (is (= public (ts/fetch uri {:use-other-user true})))
+      (is (= public (ts/find-by :grocery/id id (ts/fetch "/v1/groceries" {:use-other-user true})))))
     (testing "unauthenticated users only see public keys"
-      (is (= public (ts/find-by :grocery/id grocery-id (ts/fetch "/v1/groceries" {:use-auth? false})))))))
+      (is (= public (ts/find-by :grocery/id id (ts/fetch "/v1/groceries" {:use-auth? false})))))))
 
 (deftest groceries-permission-test
-  (let [grocery-id    (get-in (ts/test-endpoint :post "/v1/groceries" {:use-auth? true :body grocery}) [:body :id])
-        unit-id       (get-in (ts/test-endpoint :post (str "/v1/groceries/" grocery-id "/units") {:use-auth? true :body grocery-unit}) [:body :id])
-        fetch-grocery #(ts/fetch (str "/v1/groceries/" grocery-id))
-        before        (fetch-grocery)
-        denied        {:use-auth? true :use-other-user true :expected-status 401}]
+  (let [uri    (create-grocery! grocery)
+        before (ts/fetch uri)
+        denied {:use-auth? true :use-other-user true :expected-status 401}]
     (testing "cannot create a grocery without permission"
       (let [before-count (count (ts/fetch "/v1/groceries"))]
         (ts/test-endpoint :post "/v1/groceries" (assoc denied :body grocery))
         (ts/test-endpoint :post "/v1/groceries" {:use-auth? false :expected-status 401 :body grocery})
         (is (= before-count (count (ts/fetch "/v1/groceries"))))))
-    (testing "cannot update a grocery without permission"
-      (ts/test-endpoint :put (str "/v1/groceries/" grocery-id) (assoc denied :body updated-grocery))
-      (is (= before (fetch-grocery))))
-    (testing "cannot create a grocery unit without permission"
-      (ts/test-endpoint :post (str "/v1/groceries/" grocery-id "/units") (assoc denied :body grocery-unit))
-      (is (= before (fetch-grocery))))
-    (testing "cannot update a grocery unit without permission"
-      (ts/test-endpoint :put (str "/v1/groceries/" grocery-id "/units/" unit-id) (assoc denied :body updated-grocery-unit))
-      (is (= before (fetch-grocery))))
-    (testing "cannot delete a grocery unit without permission"
-      (ts/test-endpoint :delete (str "/v1/groceries/" grocery-id "/units/" unit-id) denied)
-      (is (= before (fetch-grocery))))
-    (testing "cannot delete a grocery without permission"
-      (ts/test-endpoint :delete (str "/v1/groceries/" grocery-id) denied)
-      (is (some? (ts/find-by :grocery/id grocery-id (ts/fetch "/v1/groceries")))))))
+    (testing "cannot update or delete a grocery without permission"
+      (ts/test-endpoint :put uri (assoc denied :body grocery))
+      (ts/test-endpoint :delete uri denied)
+      (is (= before (ts/fetch uri))))))
 
 (deftest groceries-not-found-test
-  (let [missing-id (random-uuid)]
-    (testing "retrieve missing grocery"
-      (is (= "grocery-not-found"
-             (get-in (ts/test-endpoint :get (str "/v1/groceries/" missing-id) {:use-auth? true :expected-status 404})
-                     [:body :type]))))
-    (testing "update missing grocery"
-      (ts/test-endpoint :put (str "/v1/groceries/" missing-id) {:use-auth? true :expected-status 404 :body grocery}))
-    (testing "delete missing grocery"
-      (ts/test-endpoint :delete (str "/v1/groceries/" missing-id) {:use-auth? true :expected-status 404}))))
+  (let [uri "/v1/groceries/999999999"]
+    (is (= "grocery-not-found"
+           (get-in (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}) [:body :type])))
+    (ts/test-endpoint :put uri {:use-auth? true :expected-status 404 :body grocery})
+    (ts/test-endpoint :delete uri {:use-auth? true :expected-status 404})))

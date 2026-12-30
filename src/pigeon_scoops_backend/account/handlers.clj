@@ -1,47 +1,36 @@
 (ns pigeon-scoops-backend.account.handlers
   (:require [pigeon-scoops-backend.account.db :as account-db]
             [pigeon-scoops-backend.auth :as auth0]
-            [pigeon-scoops-backend.utils :refer [with-connection!]]
+            [pigeon-scoops-backend.db.datomic :as d]
+            [pigeon-scoops-backend.middleware :as mw]
             [ring.util.codec :refer [form-decode]]
             [ring.util.response :as rr]))
 
-(defn get-accounts! [auth db]
-  (fn [_]
-    (with-connection!
-      db
-      (fn [db]
-        (let [accounts    (account-db/find-all-accounts! db)
-              roles->uids (update-vals (auth0/get-roles->uids! auth) set)]
-          (rr/response
-           (mapv #(assoc % :account/roles
-                         (->> roles->uids
-                              (map (fn [[role uids]]
-                                     (when (uids (:account/id %))
-                                       role)))
-                              (remove nil?)
-                              (vec)))
-                 accounts)))))))
+(defn get-accounts! [auth]
+  (fn [{::mw/keys [datomic]}]
+    (let [roles->uids (update-vals (auth0/get-roles->uids! auth) set)]
+      (rr/response
+       (mapv (fn [{:account/keys [auth-id] :as account}]
+               (assoc account :account/roles
+                      (vec (keep (fn [[role uids]] (when (uids auth-id) role))
+                                 roles->uids))))
+             (d/list-entities! datomic :account))))))
 
-(defn create-account! [db]
-  (fn [request]
-    (with-connection!
-      db
-      (fn [db]
-        (let [{:keys [sub picture] :as claims} (:claims request)
-              existing-account                 (account-db/find-account-by-id! db sub)]
-          (if existing-account
-            (rr/status 204)
-            (do
-              (account-db/create-account! db {:id sub :name (get claims "https://api.pigeon-scoops.com/email") :picture picture})
-              (rr/status 201))))))))
+(defn create-account! [{::mw/keys [datomic] {:keys [sub] :as claims} :claims}]
+  (if (account-db/find-account-by-auth-id! datomic sub)
+    (rr/status 204)
+    (do
+      (d/insert-entity! datomic {:account/auth-id sub
+                                 :account/name    (get claims "https://api.pigeon-scoops.com/email")})
+      (rr/status 201))))
 
-(defn delete-account! [auth db]
-  (fn [request]
+(defn delete-account! [auth]
+  (fn [{::mw/keys [datomic] :as request}]
     (let [uid                   (-> request :claims :sub)
           delete-auth0-account! (auth0/delete-user! auth uid)]
       (if (= (:status delete-auth0-account!) 204)
         (do
-          (account-db/delete-account! db {:id uid})
+          (account-db/delete-account! datomic uid)
           (rr/status 204))
         (rr/not-found {:type    "user-not-found"
                        :message "User not found"

@@ -4,10 +4,12 @@
             [clojure.tools.cli :as cli]
             [clojure.tools.logging :as log]
             [integrant.core :as ig]
+            [pigeon-scoops-backend.db.datomic]
             [pigeon-scoops-backend.db.postgres]
             [pigeon-scoops-backend.menu.db :as menu-db]
+            [pigeon-scoops-backend.menu.transforms :as menu-transforms]
             [pigeon-scoops-backend.user-order.db :as order-db]
-            [pigeon-scoops-backend.utils :refer [end-time with-connection! load-config! init-system!]]
+            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
             [tea-time.core :as tt])
   (:import (java.time ZonedDateTime)
            (org.flywaydb.core Flyway)))
@@ -23,32 +25,26 @@
              (> (.toEpochSecond now) (.getEpochSecond (.toInstant (:menu/end-time %)))))
           menus))
 
-(defn recipes-to-accept [active-items expired-menu-ids]
-  (->> active-items
-       (filter #(expired-menu-ids (:menu-item/menu-id %)))
-       (mapv :menu-item/recipe-id)))
+(defn recipes-to-accept [expired-menus]
+  (->> expired-menus
+       (mapcat :menu/items)
+       (map (comp :recipe/id :menu-item/recipe))
+       (distinct)))
 
-(defn accept-orders! [jdbc-url]
-  (log/info "Accepting orders on expired menus at" (.toString (ZonedDateTime/now)))
-  (with-connection!
-    jdbc-url
-    (fn [db]
-      (let [now         (ZonedDateTime/now)
-            expired     (expired-menus (menu-db/find-all-menus! db) now)
-            expired-ids (set (map :menu/id expired))
-            recipes     (recipes-to-accept (menu-db/find-active-menu-items! db) expired-ids)]
-        (when (seq recipes)
-          (apply (partial order-db/bulk-status-update! db {:status/submitted :status/in-progress
-                                                           :status/draft     :status/canceled})
-                 recipes))
-        (dorun (->> expired
-                    (remove :menu/repeats)
-                    (map #(menu-db/update-menu! db (assoc % :menu/active false)))))
-        (dorun (->> expired
-                    (filter :menu/repeats)
-                    (map #(menu-db/update-menu! db (assoc % :menu/end-time (end-time now
-                                                                                     (:menu/duration %)
-                                                                                     (:menu/duration-type %)))))))))))
+(defn accept-orders! [datomic]
+  (let [now     (ZonedDateTime/now)
+        expired (expired-menus (menu-db/list-menus! datomic false) now)
+        recipes (recipes-to-accept expired)]
+    (log/info "Accepting orders on expired menus at" (.toString now))
+    (when (seq recipes)
+      (order-db/bulk-status-update! datomic
+                                    {:status/submitted :status/in-progress
+                                     :status/draft     :status/canceled}
+                                    recipes))
+    (doseq [{:menu/keys [id repeats?] :as menu} expired]
+      (if repeats?
+        (menu-db/set-end-time! datomic id (menu-transforms/end-time menu now))
+        (menu-db/deactivate-menu! datomic id)))))
 
 (defmethod ig/init-key :db-tasks/migration [_ {:keys [jdbc-url]}]
   (fn []
@@ -59,14 +55,14 @@
         (.load)
         (.migrate))))
 
-(defmethod ig/init-key :db-tasks/accept-orders [_ {:keys [jdbc-url]}]
+(defmethod ig/init-key :db-tasks/accept-orders [_ {:keys [datomic]}]
   (fn []
-    (accept-orders! jdbc-url)))
+    (accept-orders! datomic)))
 
-(defmethod ig/init-key :db-tasks/scheduler [_ {:keys [jdbc-url accept-orders-interval-seconds]}]
+(defmethod ig/init-key :db-tasks/scheduler [_ {:keys [datomic accept-orders-interval-seconds]}]
   (log/info "Starting task scheduler")
   (tt/start!)
-  (tt/every! accept-orders-interval-seconds (bound-fn [] (accept-orders! jdbc-url))))
+  (tt/every! accept-orders-interval-seconds (bound-fn [] (accept-orders! datomic))))
 
 (defmethod ig/halt-key! :db-tasks/scheduler [_ task]
   (log/info "Stopping scheduled task")

@@ -1,8 +1,7 @@
 {:server/jetty       {:handler #ig/ref :server/routes
                       :port    #env [:port :int 8080]}
- :server/routes      {:jdbc-url     #ig/ref :db/postgres
-                      :auth         #ig/ref :auth/auth0
-                      :datomic      #ig/ref :db/datomic}
+ :server/routes      {:auth    #ig/ref :auth/auth0
+                      :datomic #ig/ref :db/datomic}
  :db/postgres        {:jdbc-url                  #env :jdbc-database-url
                       :connection-max-attempts   10
                       :connection-retry-delay-ms 3000}
@@ -15,5 +14,5 @@
                       :test-client-id           #env :test-client-id
                       :management-client-id     #env :management-client-id
                       :management-client-secret #env :management-client-secret}
- :db-tasks/scheduler {:jdbc-url                       #ig/ref :db/postgres
+ :db-tasks/scheduler {:datomic                        #ig/ref :db/datomic
                       :accept-orders-interval-seconds 10800}}

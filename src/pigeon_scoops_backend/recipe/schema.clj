@@ -1,32 +1,54 @@
 (ns pigeon-scoops-backend.recipe.schema
-  (:require [pigeon-scoops-backend.units.schema :as unit-schema]))
+  (:require [pigeon-scoops-backend.schema :refer [sub-schema]]
+            [pigeon-scoops-backend.units.schema :as unit-schema]))
 
-(def ingredient
+(def recipe-ref
+  [:map [:recipe/id :int]])
+
+(def ingredient-ref
   [:and
    [:map
-    [:ingredient/id :uuid]
-    [:ingredient/recipe-id :uuid]
-    [:recipe/name {:optional true} :string]
+    [:grocery/id {:optional true} :int]
     [:grocery/name {:optional true} :string]
-    [:ingredient/ingredient-grocery-id {:optional true} :uuid]
-    [:ingredient/ingredient-recipe-id {:optional true} :uuid]
-    [:ingredient/amount [:and :double [:> 0]]]
-    [:ingredient/amount-unit unit-schema/all-units-enum]]
-   [:fn {:error/message           "ingredient must have exactly one of ingredient-grocery-id or ingredient-recipe-id"
-         :json-schema/description "exactly one of ingredient/ingredient-grocery-id or ingredient/ingredient-recipe-id is required"}
-    (fn [{:ingredient/keys [ingredient-grocery-id ingredient-recipe-id]}]
-      (not= (some? ingredient-grocery-id) (some? ingredient-recipe-id)))]])
+    [:recipe/id {:optional true} :int]
+    [:recipe/name {:optional true} :string]]
+   [:fn {:error/message           "ingredient must be exactly one of a grocery or a recipe"
+         :json-schema/description "exactly one of grocery/id or recipe/id is required"}
+    (fn [ingredient]
+      (not= (some? (:grocery/id ingredient)) (some? (:recipe/id ingredient))))]])
+
+(def ingredient
+  [:map
+   [:ingredient/id {:optional true} :int]
+   [:ingredient/ingredient ingredient-ref]
+   [:ingredient/amount unit-schema/amount]])
+
+(def instruction
+  [:map
+   [:instruction/id {:optional true} :int]
+   [:instruction/text :string]
+   [:instruction/ordinal :int]])
 
 (def recipe
   [:map
-   [:recipe/id :uuid]
+   [:recipe/id :int]
    [:recipe/name :string]
-   [:recipe/is-mystery {:optional true} :boolean]
-   [:recipe/amount [:and :double [:> 0]]]
-   [:recipe/amount-unit unit-schema/all-units-enum]
+   [:recipe/mystery? {:optional true} :boolean]
+   [:recipe/amount unit-schema/amount]
    [:recipe/source :string]
-   [:recipe/instructions {:optional true} [:vector :string]]
+   [:recipe/instructions {:optional true} [:vector instruction]]
    [:recipe/ingredients {:optional true} [:vector ingredient]]
    [:recipe/description {:optional true} :string]
    [:recipe/mystery-description {:optional true} :string]])
 
+(def recipe-request
+  (conj (sub-schema recipe [:recipe/name
+                            :recipe/mystery?
+                            :recipe/amount
+                            :recipe/source
+                            :recipe/instructions
+                            :recipe/description
+                            :recipe/mystery-description])
+        [:recipe/ingredients {:optional true}
+         [:vector (conj (sub-schema ingredient [:ingredient/id :ingredient/amount])
+                        [:ingredient/ingredient (sub-schema ingredient-ref [:grocery/id :recipe/id])])]]))

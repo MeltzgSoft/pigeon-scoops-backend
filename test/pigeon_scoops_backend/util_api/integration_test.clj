@@ -19,3 +19,7 @@
       (is (seq (:constants/menu-durations body)))))
   (testing "returns constants with auth"
     (ts/test-endpoint :get "/v1/constants" {:use-auth? true})))
+
+(deftest openapi-docs-test
+  (testing "documentation can be generated for every route"
+    (is (contains? (ts/fetch "/openapi.json") :paths))))

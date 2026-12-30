@@ -63,10 +63,10 @@
      [openapi-docs
       ["/v1"
        {:openapi {:security [{"auth" []}]}}
-       (grocery/routes env)
-       (recipe/routes env)
-       (menu/routes env)
-       (user-order/routes env)
+       (grocery/routes)
+       (recipe/routes)
+       (menu/routes)
+       (user-order/routes)
        (util-api/routes)
        (account/routes env)]]
      (router-config (:jwt-config auth) datomic))

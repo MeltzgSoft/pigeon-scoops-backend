@@ -6,16 +6,16 @@
 (def wrap-edit-roles
   (mw/wrap-with-permission :edit/role))
 
-(defn routes [{:keys [auth] db :jdbc-url}]
+(defn routes [{:keys [auth]}]
   ["/account" {:openapi {:tags ["account"]}}
-   ["" {:get    {:handler    (account/get-accounts! auth db)
+   ["" {:get    {:handler    (account/get-accounts! auth)
                  :middleware [[wrap-edit-roles]]
                  :responses  {200 {:body schema/list-response}}
                  :summary    "Get account information"}
-        :post   {:handler   (account/create-account! db)
+        :post   {:handler   account/create-account!
                  :responses {201 {:body :nil}}
                  :summary   "Create account"}
-        :delete {:handler   (account/delete-account! auth db)
+        :delete {:handler   (account/delete-account! auth)
                  :responses {204 {:body :nil}}
                  :summary   "Delete account"}}]
    ["/:user-id" {:parameters {:path [:map [:user-id :string]]}
