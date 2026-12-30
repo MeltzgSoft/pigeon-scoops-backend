@@ -50,7 +50,7 @@
    {:get {:no-doc  true
           :openapi {:info       {:title       "Pigeon Scoops Backend Reference"
                                  :description "The Pigeon Scoops Backend API is organized around REST. Returns JSON, Transit (msgpack, json), or EDN  encoded responses."
-                                 :version     "1.0.0"}
+                                 :version     "2.0.0"}
                     :components {:securitySchemes {"auth" {:type         :http
                                                            :scheme       :bearer
                                                            :bearerFormat "JWT"}}}}
@@ -61,7 +61,7 @@
    (ring/ring-handler
     (ring/router
      [openapi-docs
-      ["/v1"
+      ["/v2"
        {:openapi {:security [{"auth" []}]}}
        (grocery/routes)
        (recipe/routes)

@@ -25,22 +25,22 @@
                                                 :menu-item-size/available-quantity 10}]}]))
 
 (deftest menus-list-test
-  (let [body             (menu-with (create! "/v1/recipes" recipe))
-        active-menu-id   (create! "/v1/menus" (assoc body :menu/active? true))
-        inactive-menu-id (create! "/v1/menus" body)]
+  (let [body             (menu-with (create! "/v2/recipes" recipe))
+        active-menu-id   (create! "/v2/menus" (assoc body :menu/active? true))
+        inactive-menu-id (create! "/v2/menus" body)]
     (doseq [include-inactive? [true false]
             detailed?         [true false]]
       (testing (str "include-inactive=" include-inactive? " detailed=" detailed?)
-        (let [menus (ts/fetch "/v1/menus" {:params {:include-inactive include-inactive? :detailed detailed?}})
+        (let [menus (ts/fetch "/v2/menus" {:params {:include-inactive include-inactive? :detailed detailed?}})
               ours  (filter (comp #{active-menu-id inactive-menu-id} :menu/id) menus)]
           (is (= (cond-> #{active-menu-id} include-inactive? (conj inactive-menu-id))
                  (set (map :menu/id ours))))
           (is (every? #(= (if detailed? 1 0) (count (:menu/items %))) ours)))))))
 
 (deftest menus-crud-test
-  (let [[recipe-id other-recipe-id]          (repeatedly 2 #(create! "/v1/recipes" recipe))
-        menu-id                              (create! "/v1/menus" (menu-with recipe-id))
-        uri                                  (str "/v1/menus/" menu-id)
+  (let [[recipe-id other-recipe-id]          (repeatedly 2 #(create! "/v2/recipes" recipe))
+        menu-id                              (create! "/v2/menus" (menu-with recipe-id))
+        uri                                  (str "/v2/menus/" menu-id)
         put!                                 #(ts/test-endpoint :put uri {:use-auth? true :body %})
         created                              (ts/fetch uri)
         [{[size] :menu-item/sizes :as item}] (:menu/items created)]
@@ -59,7 +59,7 @@
       (put! created)
       (is (= created (ts/fetch uri))))
     (testing "create active menu"
-      (is (some? (:menu/end-time (ts/fetch (str "/v1/menus/" (create! "/v1/menus" (assoc menu :menu/active? true))))))))
+      (is (some? (:menu/end-time (ts/fetch (str "/v2/menus/" (create! "/v2/menus" (assoc menu :menu/active? true))))))))
     (testing "the end time is set on activation, kept while active and removed on deactivation"
       (put! (assoc created :menu/active? true))
       (let [end-time (:menu/end-time (ts/fetch uri))]
@@ -89,37 +89,37 @@
       (is (= [] (:menu/items (ts/fetch uri)))))
     (testing "delete menu"
       (ts/test-endpoint :delete uri {:use-auth? true})
-      (is (nil? (ts/find-by :menu/id menu-id (ts/fetch "/v1/menus" {:params {:include-inactive true}}))))
+      (is (nil? (ts/find-by :menu/id menu-id (ts/fetch "/v2/menus" {:params {:include-inactive true}}))))
       (doseq [[method body] [[:get nil] [:put menu] [:delete nil]]]
         (ts/test-endpoint method uri (cond-> {:use-auth? true :expected-status 404} body (assoc :body body)))))))
 
 (deftest menus-invalid-input-test
-  (let [recipe-id (create! "/v1/recipes" recipe)
-        uri       (str "/v1/menus/" (create! "/v1/menus" (menu-with recipe-id)))
-        other     (ts/fetch (str "/v1/menus/" (create! "/v1/menus" (menu-with recipe-id))))
+  (let [recipe-id (create! "/v2/recipes" recipe)
+        uri       (str "/v2/menus/" (create! "/v2/menus" (menu-with recipe-id)))
+        other     (ts/fetch (str "/v2/menus/" (create! "/v2/menus" (menu-with recipe-id))))
         before    (ts/fetch uri)
         rejected  (fn [method uri body]
                     (get-in (ts/test-endpoint method uri {:use-auth? true :expected-status 400 :body body}) [:body :type]))]
     (testing "a menu item's recipe must exist and be a recipe"
       (doseq [bad-id       [999999999 (:menu/id other)]
-              [method uri] [[:post "/v1/menus"] [:put uri]]]
+              [method uri] [[:post "/v2/menus"] [:put uri]]]
         (is (= "invalid-reference" (rejected method uri (menu-with bad-id))))))
     (testing "a menu can't take another menu's items or sizes"
       (is (= "invalid-component" (rejected :put uri (assoc before :menu/items (:menu/items other)))))
       (is (= "invalid-component" (rejected :put uri (assoc-in before [:menu/items 0 :menu-item/sizes]
                                                               (get-in other [:menu/items 0 :menu-item/sizes]))))))
     (is (= before (ts/fetch uri)))
-    (is (= other (ts/fetch (str "/v1/menus/" (:menu/id other)))))))
+    (is (= other (ts/fetch (str "/v2/menus/" (:menu/id other)))))))
 
 (deftest menus-permission-test
-  (let [uri    (str "/v1/menus/" (create! "/v1/menus" (menu-with (create! "/v1/recipes" recipe))))
+  (let [uri    (str "/v2/menus/" (create! "/v2/menus" (menu-with (create! "/v2/recipes" recipe))))
         before (ts/fetch uri)
         denied {:use-auth? true :use-other-user true :expected-status 401}]
     (testing "cannot create a menu without permission"
-      (let [count-menus #(count (ts/fetch "/v1/menus" {:params {:include-inactive true}}))
+      (let [count-menus #(count (ts/fetch "/v2/menus" {:params {:include-inactive true}}))
             before      (count-menus)]
-        (ts/test-endpoint :post "/v1/menus" (assoc denied :body menu))
-        (ts/test-endpoint :post "/v1/menus" {:use-auth? false :expected-status 401 :body menu})
+        (ts/test-endpoint :post "/v2/menus" (assoc denied :body menu))
+        (ts/test-endpoint :post "/v2/menus" {:use-auth? false :expected-status 401 :body menu})
         (is (= before (count-menus)))))
     (testing "cannot update or delete a menu without permission"
       (ts/test-endpoint :put uri (assoc denied :body menu))
@@ -128,8 +128,8 @@
 
 (deftest menus-not-found-test
   ;; the id of another kind of entity is not a menu
-  (doseq [id   [999999999 (create! "/v1/recipes" recipe)]
-          :let [uri (str "/v1/menus/" id)]]
+  (doseq [id   [999999999 (create! "/v2/recipes" recipe)]
+          :let [uri (str "/v2/menus/" id)]]
     (is (= "menu-not-found"
            (get-in (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}) [:body :type])))
     (ts/test-endpoint :put uri {:use-auth? true :expected-status 404 :body menu})

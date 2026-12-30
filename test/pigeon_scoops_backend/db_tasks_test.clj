@@ -39,10 +39,10 @@
 (defn- menu-with-recipe!
   "Creates an active menu with a single new recipe on it, returning [menu-id recipe-id]."
   [repeats?]
-  (let [recipe-id (create! "/v1/recipes" {:recipe/name   "a spicy meatball"
+  (let [recipe-id (create! "/v2/recipes" {:recipe/name   "a spicy meatball"
                                           :recipe/amount [3 :mass/lb]
                                           :recipe/source "the book"})]
-    [(create! "/v1/menus" {:menu/name     "test menu"
+    [(create! "/v2/menus" {:menu/name     "test menu"
                            :menu/active?  true
                            :menu/repeats? repeats?
                            :menu/duration [1 :duration/week]
@@ -55,18 +55,18 @@
         [one-off-menu one-off]     (menu-with-recipe! false)
         [repeating-menu repeating] (menu-with-recipe! true)
         [current-menu current]     (menu-with-recipe! false)
-        order-id                   (create! "/v1/orders"
+        order-id                   (create! "/v2/orders"
                                             {:user-order/note  "my order"
                                              :user-order/items (for [recipe-id [one-off repeating current]
                                                                      status    [:status/draft :status/submitted]]
                                                                  {:order-item/recipe {:recipe/id recipe-id}
                                                                   :order-item/amount [1 :volume/qt]
                                                                   :order-item/status status})})
-        fetch-menu                 #(ts/fetch (str "/v1/menus/" %))
+        fetch-menu                 #(ts/fetch (str "/v2/menus/" %))
         repeating-before           (fetch-menu repeating-menu)
         current-before             (fetch-menu current-menu)
         statuses                   (fn [recipe-id]
-                                     (->> (ts/fetch (str "/v1/orders/" order-id))
+                                     (->> (ts/fetch (str "/v2/orders/" order-id))
                                           :user-order/items
                                           (filter #(= recipe-id (get-in % [:order-item/recipe :recipe/id])))
                                           (map :order-item/status)

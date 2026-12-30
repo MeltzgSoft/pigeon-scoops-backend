@@ -202,7 +202,7 @@
                    (reset! test-users (mapv #(hash-map :uid %1 :username %2) uids usernames))
                    (reset! tokens (mapv make-test-token @test-users))
                    (when manage-user?
-                     (mapv #(test-endpoint :post "/v1/account" {:use-auth? true :use-other-user % :expected-status 201}) [true false]))))
+                     (mapv #(test-endpoint :post "/v2/account" {:use-auth? true :use-other-user % :expected-status 201}) [true false]))))
      :teardown (fn []
                  (reset! tokens nil)
                  (reset! test-roles {}))

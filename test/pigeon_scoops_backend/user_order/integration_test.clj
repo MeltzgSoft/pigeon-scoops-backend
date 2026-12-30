@@ -21,12 +21,12 @@
    (get-in (ts/test-endpoint :post uri (merge {:use-auth? true :body body} opts)) [:body :id])))
 
 (defn- create-recipe! []
-  (create! "/v1/recipes" recipe))
+  (create! "/v2/recipes" recipe))
 
 (defn- create-menu!
   "Creates an active menu with the recipe in the sizes. Returns its uri."
   [recipe-id & sizes]
-  (str "/v1/menus/" (create! "/v1/menus" {:menu/name     "test menu"
+  (str "/v2/menus/" (create! "/v2/menus" {:menu/name     "test menu"
                                           :menu/active?  true
                                           :menu/duration [3 :duration/month]
                                           :menu/items    [{:menu-item/recipe {:recipe/id recipe-id}
@@ -48,7 +48,7 @@
 (defn- create-order!
   "Returns the order's uri"
   [opts & items]
-  (str "/v1/orders/" (create! "/v1/orders" {:user-order/note "my order" :user-order/items (vec items)} opts)))
+  (str "/v2/orders/" (create! "/v2/orders" {:user-order/note "my order" :user-order/items (vec items)} opts)))
 
 (defn- put!
   "Replaces the order's items with the result of (apply f items args). Returns the error type, if any."
@@ -75,7 +75,7 @@
         admin-id  (order-id (create-order! nil (item recipe-id [1 :volume/qt])))
         other-id  (order-id (create-order! customer (item recipe-id [1 :volume/qt])))
         ours      (fn [opts]
-                    (filter (comp #{admin-id other-id} :user-order/id) (ts/fetch "/v1/orders" opts)))
+                    (filter (comp #{admin-id other-id} :user-order/id) (ts/fetch "/v2/orders" opts)))
         ids       (comp set (partial map :user-order/id) ours)]
     (testing "users see their own orders, without items"
       (is (= #{admin-id} (ids nil)))
@@ -88,7 +88,7 @@
       (is (= [1 1] (map (comp count :user-order/items) (ours {:params {:admin true :detailed true}})))))
     (testing "others cannot get orders from all users"
       (is (= #{other-id} (ids (assoc customer :params {:admin true}))))
-      (is (= [] (ts/fetch "/v1/orders" {:use-auth? false :params {:admin true}}))))))
+      (is (= [] (ts/fetch "/v2/orders" {:use-auth? false :params {:admin true}}))))))
 
 (deftest orders-crud-test
   (let [recipe-id       (create-recipe!)
@@ -125,12 +125,12 @@
                (ts/find-by :order-item/id (:order-item/id created-item) (:user-order/items updated))))))
     (testing "cannot delete orders with items"
       (ts/test-endpoint :delete uri {:use-auth? true :expected-status 400})
-      (is (some? (ts/find-by :user-order/id (:user-order/id created) (ts/fetch "/v1/orders")))))
+      (is (some? (ts/find-by :user-order/id (:user-order/id created) (ts/fetch "/v2/orders")))))
     (testing "items left out are deleted, and orders with no items can be deleted"
       (put! uri nil (constantly []))
       (is (= [] (:user-order/items (ts/fetch uri))))
       (ts/test-endpoint :delete uri {:use-auth? true})
-      (is (nil? (ts/find-by :user-order/id (:user-order/id created) (ts/fetch "/v1/orders")))))))
+      (is (nil? (ts/find-by :user-order/id (:user-order/id created) (ts/fetch "/v2/orders")))))))
 
 (deftest customer-items-test
   (let [recipe-id       (create-recipe!)
@@ -142,7 +142,7 @@
                               ["no-valid-size-order-amount" (item recipe-id [1 :volume/c])]
                               ["no-valid-size-order-amount" (item recipe-id [1 :mass/lb])]]]
       (testing (str "customers cannot order when " error)
-        (is (= error (get-in (ts/test-endpoint :post "/v1/orders" (assoc rejected
+        (is (= error (get-in (ts/test-endpoint :post "/v2/orders" (assoc rejected
                                                                          :use-auth? true
                                                                          :body {:user-order/note "x" :user-order/items [bad-item]}))
                              [:body :type])))
@@ -207,22 +207,22 @@
   ;;   base x1 (from ice cream) -> 200 g sugar + 1.5 c cream
   ;;   base x1 (ordered)        -> 200 g sugar + 1.5 c cream
   ;;   total                    -> 600 g sugar + 3 c cream
-  (let [sugar-id     (create! "/v1/groceries" {:grocery/name       "sugar"
+  (let [sugar-id     (create! "/v2/groceries" {:grocery/name       "sugar"
                                                :grocery/department :department/grocery
                                                :grocery/units      [{:grocery-unit/source    "store"
                                                                      :grocery-unit/unit-cost 2.5
                                                                      :grocery-unit/unit-mass [250 :mass/g]}]})
-        cream-id     (create! "/v1/groceries" {:grocery/name       "cream"
+        cream-id     (create! "/v2/groceries" {:grocery/name       "cream"
                                                :grocery/department :department/dairy
                                                :grocery/units      [{:grocery-unit/source      "store"
                                                                      :grocery-unit/unit-cost   4.0
                                                                      :grocery-unit/unit-volume [1 :volume/qt]}]})
         ingredient   (fn [ref amount] {:ingredient/ingredient ref :ingredient/amount amount})
-        base-id      (create! "/v1/recipes" (assoc recipe
+        base-id      (create! "/v2/recipes" (assoc recipe
                                                    :recipe/amount [1000 :mass/g]
                                                    :recipe/ingredients [(ingredient {:grocery/id sugar-id} [200 :mass/g])
                                                                         (ingredient {:grocery/id cream-id} [1.5 :volume/c])]))
-        ice-cream-id (create! "/v1/recipes" (assoc recipe
+        ice-cream-id (create! "/v2/recipes" (assoc recipe
                                                    :recipe/amount [1000 :mass/g]
                                                    :recipe/ingredients [(ingredient {:recipe/id base-id} [0.5 :mass/kg])
                                                                         (ingredient {:grocery/id sugar-id} [100 :mass/g])]))
@@ -273,7 +273,7 @@
         ;; other tests leave in-progress items behind
         production      (fn [query]
                           (filter #(= {:recipe/id recipe-id} (:order-item/recipe %))
-                                  (ts/fetch (str "/v1/production" query))))]
+                                  (ts/fetch (str "/v2/production" query))))]
     (testing "separate-sizes=true combines items of the same size and keeps different sizes separate"
       (is (= (set (for [{[amount] :menu-item-size/amount :as size} sizes]
                     {:order-item/recipe                  {:recipe/id recipe-id}
@@ -289,7 +289,7 @@
                  :order-item/amount [9.0 "volume/qt"]}]
                (production query)))))
     (testing "completing a recipe only completes its items that are in progress"
-      (ts/test-endpoint :post (str "/v1/production/" recipe-id) {:use-auth? true :expected-status 204})
+      (ts/test-endpoint :post (str "/v2/production/" recipe-id) {:use-auth? true :expected-status 204})
       (is (= {[recipe-id "status/complete"]          4
               [recipe-id "status/draft"]             1
               [other-recipe-id "status/in-progress"] 1}
@@ -297,8 +297,8 @@
                   (map (juxt (comp :recipe/id :order-item/recipe) :order-item/status))
                   (frequencies)))))
     (testing "customers cannot see or complete production"
-      (ts/test-endpoint :get "/v1/production" (assoc unauthorized :use-auth? true))
-      (ts/test-endpoint :post (str "/v1/production/" recipe-id) (assoc unauthorized :use-auth? true)))))
+      (ts/test-endpoint :get "/v2/production" (assoc unauthorized :use-auth? true))
+      (ts/test-endpoint :post (str "/v2/production/" recipe-id) (assoc unauthorized :use-auth? true)))))
 
 (deftest available-quantity-test
   (let [recipe-id (create-recipe!)
@@ -320,7 +320,7 @@
       (let [other-uri (create-order! customer one)]
         (is (= "insufficient-quantity" (put! other-uri rejected set-status :status/submitted)))
         (is (= ["status/draft"] (statuses other-uri)))
-        (ts/test-endpoint :post "/v1/orders"
+        (ts/test-endpoint :post "/v2/orders"
                           (assoc rejected
                                  :use-auth? true
                                  :body {:user-order/note  "x"
@@ -371,7 +371,7 @@
         before    (ts/fetch uri)
         denied    (assoc unauthorized :use-auth? true)]
     (testing "orders cannot be created without authentication"
-      (ts/test-endpoint :post "/v1/orders" {:use-auth? false :expected-status 401 :body {:user-order/note "x"}}))
+      (ts/test-endpoint :post "/v2/orders" {:use-auth? false :expected-status 401 :body {:user-order/note "x"}}))
     (testing "other users cannot see or change the order"
       (doseq [[method uri body] [[:get uri nil]
                                  [:get (str uri "/bom") nil]
@@ -385,7 +385,7 @@
              (get-in (ts/fetch (create-order! customer)) [:user-order/user :account/auth-id]))))))
 
 (deftest orders-not-found-test
-  (let [uri "/v1/orders/999999999"]
+  (let [uri "/v2/orders/999999999"]
     (testing "production managers get not found for a missing order"
       (is (= "user-order-not-found"
              (get-in (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}) [:body :type])))

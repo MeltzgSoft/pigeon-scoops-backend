@@ -21,7 +21,7 @@
   (get-in (ts/test-endpoint :post uri {:use-auth? true :body body}) [:body :id]))
 
 (defn- create-grocery! []
-  (create! "/v1/groceries" {:grocery/name "orange" :grocery/department :department/produce}))
+  (create! "/v2/groceries" {:grocery/name "orange" :grocery/department :department/produce}))
 
 (defn- with-ingredients [recipe & refs]
   (assoc recipe :recipe/ingredients (mapv #(hash-map :ingredient/ingredient % :ingredient/amount [1 :volume/floz]) refs)))
@@ -35,9 +35,9 @@
 (deftest recipes-crud-test
   (let [grocery-id      (create-grocery!)
         grocery-ref     {:grocery/id grocery-id}
-        base-id         (create! "/v1/recipes" (assoc recipe :recipe/name "base"))
-        recipe-id       (create! "/v1/recipes" (with-ingredients recipe grocery-ref {:recipe/id base-id}))
-        uri             (str "/v1/recipes/" recipe-id)
+        base-id         (create! "/v2/recipes" (assoc recipe :recipe/name "base"))
+        recipe-id       (create! "/v2/recipes" (with-ingredients recipe grocery-ref {:recipe/id base-id}))
+        uri             (str "/v2/recipes/" recipe-id)
         put!            #(ts/test-endpoint :put uri {:use-auth? true :body %})
         created         (ts/fetch uri)
         find-ingredient (fn [recipe k] (first (filter (comp k :ingredient/ingredient) (:recipe/ingredients recipe))))]
@@ -55,7 +55,7 @@
     (testing "recipes are listed without ingredients, with or without auth"
       (doseq [use-auth? [true false]]
         (is (= (dissoc created :recipe/ingredients)
-               (ts/find-by :recipe/id recipe-id (ts/fetch "/v1/recipes" {:use-auth? use-auth?}))))))
+               (ts/find-by :recipe/id recipe-id (ts/fetch "/v2/recipes" {:use-auth? use-auth?}))))))
     (testing "what was read can be written back unchanged"
       (put! created)
       (is (= created (ts/fetch uri))))
@@ -96,24 +96,24 @@
         (is (empty? (:recipe/ingredients updated)))))
     (testing "delete recipe"
       (ts/test-endpoint :delete uri {:use-auth? true})
-      (is (nil? (ts/find-by :recipe/id recipe-id (ts/fetch "/v1/recipes")))))))
+      (is (nil? (ts/find-by :recipe/id recipe-id (ts/fetch "/v2/recipes")))))))
 
 (deftest recipes-permission-test
-  (let [uri    (str "/v1/recipes/" (create! "/v1/recipes" (with-ingredients recipe {:grocery/id (create-grocery!)})))
+  (let [uri    (str "/v2/recipes/" (create! "/v2/recipes" (with-ingredients recipe {:grocery/id (create-grocery!)})))
         before (ts/fetch uri)
         denied {:use-auth? true :use-other-user true :expected-status 401}]
     (testing "cannot create a recipe without permission"
-      (let [before-count (count (ts/fetch "/v1/recipes"))]
-        (ts/test-endpoint :post "/v1/recipes" (assoc denied :body recipe))
-        (ts/test-endpoint :post "/v1/recipes" {:use-auth? false :expected-status 401 :body recipe})
-        (is (= before-count (count (ts/fetch "/v1/recipes"))))))
+      (let [before-count (count (ts/fetch "/v2/recipes"))]
+        (ts/test-endpoint :post "/v2/recipes" (assoc denied :body recipe))
+        (ts/test-endpoint :post "/v2/recipes" {:use-auth? false :expected-status 401 :body recipe})
+        (is (= before-count (count (ts/fetch "/v2/recipes"))))))
     (testing "cannot update or delete a recipe without permission"
       (ts/test-endpoint :put uri (assoc denied :body recipe))
       (ts/test-endpoint :delete uri denied)
       (is (= before (ts/fetch uri))))))
 
 (deftest recipes-not-found-test
-  (let [uri "/v1/recipes/999999999"]
+  (let [uri "/v2/recipes/999999999"]
     (is (= "recipe-not-found"
            (get-in (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}) [:body :type])))
     (ts/test-endpoint :put uri {:use-auth? true :expected-status 404 :body recipe})
@@ -121,8 +121,8 @@
 
 (deftest recipes-invalid-input-test
   (let [grocery-id (create-grocery!)
-        recipe-id  (create! "/v1/recipes" (with-ingredients recipe {:grocery/id grocery-id}))
-        uri        (str "/v1/recipes/" recipe-id)
+        recipe-id  (create! "/v2/recipes" (with-ingredients recipe {:grocery/id grocery-id}))
+        uri        (str "/v2/recipes/" recipe-id)
         before     (ts/fetch uri)]
     (testing "scaling requires both amount and amount-unit, of the recipe's class of unit"
       (doseq [params [{:amount 5} {:amount-unit "mass/g"} {:amount 5 :amount-unit "volume/c"}]]
@@ -135,17 +135,17 @@
                              {:grocery/id 999999999}
                              {:grocery/id recipe-id}
                              {:recipe/id grocery-id}]
-              [method path] [[:post "/v1/recipes"] [:put uri]]]
+              [method path] [[:post "/v2/recipes"] [:put uri]]]
         (ts/test-endpoint method path {:use-auth? true :body (with-ingredients recipe ref) :expected-status 400}))
       (is (= before (ts/fetch uri))))))
 
 (deftest mystery-recipe-test
-  (let [recipe-id (create! "/v1/recipes" (-> recipe
+  (let [recipe-id (create! "/v2/recipes" (-> recipe
                                              (assoc :recipe/mystery? true
                                                     :recipe/description "the secret"
                                                     :recipe/mystery-description "guess what")
                                              (with-ingredients {:grocery/id (create-grocery!)})))
-        uri       (str "/v1/recipes/" recipe-id)
+        uri       (str "/v2/recipes/" recipe-id)
         expected  {:recipe/id                  recipe-id
                    :recipe/name                "?????"
                    :recipe/description         "?????"
@@ -157,7 +157,7 @@
                           ["unauthenticated" {:use-auth? false}]]]
       (testing (str "mystery details are hidden when " label)
         (is (= (assoc expected :recipe/ingredients []) (ts/fetch uri opts)))
-        (is (= expected (ts/find-by :recipe/id recipe-id (ts/fetch "/v1/recipes" opts))))))
+        (is (= expected (ts/find-by :recipe/id recipe-id (ts/fetch "/v2/recipes" opts))))))
     (testing "only recipe editors can see the bom"
       (let [params    {:amount 3 :amount-unit "mass/lb"}
             check-bom (fn []
@@ -177,7 +177,7 @@
         (is (ts/subset? {:recipe/name "a spicy meatball" :recipe/description "the secret" :recipe/mystery? true} full))
         (is (= [2 1] (map count ((juxt :recipe/instructions :recipe/ingredients) full))))
         (is (= (dissoc full :recipe/ingredients)
-               (ts/find-by :recipe/id recipe-id (ts/fetch "/v1/recipes"))))
+               (ts/find-by :recipe/id recipe-id (ts/fetch "/v2/recipes"))))
         (testing "and can write it back unchanged"
           (ts/test-endpoint :put uri {:use-auth? true :body full})
           (is (= full (ts/fetch uri))))))

@@ -76,12 +76,12 @@
                                 [:manage-orders :manage-recipes :manage-groceries :manage-menus :manage-production])
           @test-users)
     (reset! tokens (mapv #(get-token! (conj auth %)) @test-users))
-    (loop [response (make-request! :post "/v1/account" {:auth true})
+    (loop [response (make-request! :post "/v2/account" {:auth true})
            attempts 0]
       (when (= (:status response) 401)
         (println "attempt" attempts "failed")
         (Thread/sleep 1000)
-        (recur (make-request! :post "/v1/account" {:auth true})
+        (recur (make-request! :post "/v2/account" {:auth true})
                (inc attempts))))
     (spit users-config (with-out-str
                          (pprint @test-users)))))
@@ -98,13 +98,13 @@
        (vector)
        (reset! tokens))
   (println "tokens" @tokens)
-  (loop [response (make-request! :post "/v1/account" {:auth true})
+  (loop [response (make-request! :post "/v2/account" {:auth true})
          attempts 0]
     (when (= (:status response) 401)
       (println "attempt" attempts "failed")
       (println (select-keys response [:body :status]))
       (Thread/sleep 1000)
-      (recur (make-request! :post "/v1/account" {:auth true})
+      (recur (make-request! :post "/v2/account" {:auth true})
              (inc attempts)))))
 
 (defn- seed-inst [s]
@@ -191,10 +191,10 @@
        {}
        (map
         (fn [[k v]]
-          (->> (make-request! :get (str "/v1/" v) {:auth true})
+          (->> (make-request! :get (str "/v2/" v) {:auth true})
                :body
                (map (keyword (name k) "id"))
-               (map #(make-request! :get (str "/v1/" v "/" %) {:auth true}))
+               (map #(make-request! :get (str "/v2/" v "/" %) {:auth true}))
                (map :body)
                (vector k)))
         {:recipe     "recipes"

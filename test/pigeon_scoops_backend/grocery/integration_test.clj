@@ -21,7 +21,7 @@
    :grocery-unit/unit-mass [420.0 "mass/kg"]})
 
 (defn- create-grocery! [body]
-  (str "/v1/groceries/" (get-in (ts/test-endpoint :post "/v1/groceries" {:use-auth? true :body body}) [:body :id])))
+  (str "/v2/groceries/" (get-in (ts/test-endpoint :post "/v2/groceries" {:use-auth? true :body body}) [:body :id])))
 
 (deftest groceries-crud-test
   (let [uri           (create-grocery! grocery)
@@ -36,7 +36,7 @@
       (is (= [] (:grocery/units (ts/fetch (create-grocery! (dissoc grocery :grocery/units)))))))
     (testing "groceries are listed without units"
       (is (= (dissoc created :grocery/units)
-             (ts/find-by :grocery/id (:grocery/id created) (ts/fetch "/v1/groceries")))))
+             (ts/find-by :grocery/id (:grocery/id created) (ts/fetch "/v2/groceries")))))
     (testing "what was read can be written back unchanged"
       (put! created)
       (is (= created (fetch-grocery))))
@@ -57,7 +57,7 @@
       (is (= [] (:grocery/units (fetch-grocery)))))
     (testing "delete grocery"
       (ts/test-endpoint :delete uri {:use-auth? true})
-      (is (nil? (ts/find-by :grocery/id (:grocery/id created) (ts/fetch "/v1/groceries"))))
+      (is (nil? (ts/find-by :grocery/id (:grocery/id created) (ts/fetch "/v2/groceries"))))
       (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}))))
 
 (deftest groceries-invalid-component-test
@@ -86,26 +86,26 @@
       (is (= 1 (count (:grocery/units (ts/fetch uri))))))
     (testing "users without view permission only see public keys"
       (is (= public (ts/fetch uri {:use-other-user true})))
-      (is (= public (ts/find-by :grocery/id id (ts/fetch "/v1/groceries" {:use-other-user true})))))
+      (is (= public (ts/find-by :grocery/id id (ts/fetch "/v2/groceries" {:use-other-user true})))))
     (testing "unauthenticated users only see public keys"
-      (is (= public (ts/find-by :grocery/id id (ts/fetch "/v1/groceries" {:use-auth? false})))))))
+      (is (= public (ts/find-by :grocery/id id (ts/fetch "/v2/groceries" {:use-auth? false})))))))
 
 (deftest groceries-permission-test
   (let [uri    (create-grocery! grocery)
         before (ts/fetch uri)
         denied {:use-auth? true :use-other-user true :expected-status 401}]
     (testing "cannot create a grocery without permission"
-      (let [before-count (count (ts/fetch "/v1/groceries"))]
-        (ts/test-endpoint :post "/v1/groceries" (assoc denied :body grocery))
-        (ts/test-endpoint :post "/v1/groceries" {:use-auth? false :expected-status 401 :body grocery})
-        (is (= before-count (count (ts/fetch "/v1/groceries"))))))
+      (let [before-count (count (ts/fetch "/v2/groceries"))]
+        (ts/test-endpoint :post "/v2/groceries" (assoc denied :body grocery))
+        (ts/test-endpoint :post "/v2/groceries" {:use-auth? false :expected-status 401 :body grocery})
+        (is (= before-count (count (ts/fetch "/v2/groceries"))))))
     (testing "cannot update or delete a grocery without permission"
       (ts/test-endpoint :put uri (assoc denied :body grocery))
       (ts/test-endpoint :delete uri denied)
       (is (= before (ts/fetch uri))))))
 
 (deftest groceries-not-found-test
-  (let [uri "/v1/groceries/999999999"]
+  (let [uri "/v2/groceries/999999999"]
     (is (= "grocery-not-found"
            (get-in (ts/test-endpoint :get uri {:use-auth? true :expected-status 404}) [:body :type])))
     (ts/test-endpoint :put uri {:use-auth? true :expected-status 404 :body grocery})
