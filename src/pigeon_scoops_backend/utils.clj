@@ -56,10 +56,14 @@
        (ig/read-string
         {:readers {'env read-env!}})))
 
-(defn init-system! [config]
-  (-> config
-      (ig/expand)
-      (ig/init)))
+(defn init-system!
+  "Starts the whole system, or only ks and what they depend on"
+  ([config]
+   (init-system! config (keys config)))
+  ([config ks]
+   (-> config
+       (ig/expand)
+       (ig/init ks))))
 
 (defn keyword->db-str [k]
   (subs (str k) 1))

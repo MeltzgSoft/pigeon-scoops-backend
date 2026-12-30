@@ -231,6 +231,11 @@
                        (and (= unit actual-unit) (ts/approx= amount actual)))]
     (testing "empty order has an empty bom"
       (is (= [] (bom (create-order! nil)))))
+    (testing "customers cannot see the bom of their own order"
+      (let [uri (create-order! customer)]
+        (is (some? (ts/fetch uri customer)))
+        (ts/test-endpoint :get (str uri "/bom") (assoc unauthorized :use-auth? true))
+        (is (= [] (bom uri)))))
     (testing "bom combines grocery ingredients across items and nested recipes"
       (let [bom   (bom (create-order! nil (item ice-cream-id [2000 :mass/g]) (item base-id [1 :mass/kg])))
             sugar (ts/find-by :grocery/id sugar-id bom)

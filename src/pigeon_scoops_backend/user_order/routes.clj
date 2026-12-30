@@ -43,6 +43,7 @@
           :delete {:handler   order/delete-order!
                    :responses {204 {:body :nil}}
                    :summary   "delete order"}}]
-     ["/bom" {:get {:handler   order/retrieve-order-bom!
-                    :responses {200 {:body [:vector grocery]}}
-                    :summary   "Retrieve order bom"}}]]]])
+     ["/bom" {:get {:handler    order/retrieve-order-bom!
+                    :middleware [[(mw/wrap-with-permission :manage/production)]]
+                    :responses  {200 {:body [:vector grocery]}}
+                    :summary    "Retrieve order bom"}}]]]])

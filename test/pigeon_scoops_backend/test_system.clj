@@ -7,9 +7,9 @@
             [integrant.repl.state :as state]
             [muuntaja.core :as m]
             [pigeon-scoops-backend.auth :as auth0]
-            [pigeon-scoops-backend.db-tasks]
+            [pigeon-scoops-backend.db-tasks :as db-tasks]
             [pigeon-scoops-backend.server]
-            [pigeon-scoops-backend.utils :refer [load-config! init-system!]]
+            [pigeon-scoops-backend.utils :refer [load-config!]]
             [ring.mock.request :as mock])
   (:import (java.net Socket)
            (java.security KeyPairGenerator)
@@ -171,22 +171,19 @@
                                             "&password=" (.getPassword @postgres-container)))]
                       (ig-repl/set-prep!
                        (fn []
-                         (let [task-system    (-> "resources/db-task-config.edn"
-                                                  (load-config!)
-                                                  (assoc-in [:db/postgres :jdbc-url] full-uri)
-                                                  (init-system!))
-                               migration-task (:db-tasks/migration task-system)]
-                           (migration-task)
-                           (ig/halt! task-system)
-                           (-> "resources/server-config.edn"
-                               (load-config!)
-                               (assoc-in [:db/postgres :jdbc-url] full-uri)
-                               (assoc-in [:server/jetty :port] port)
-                               (assoc-in [:auth/auth0 :skip-auth0-delete?] true)
-                               (assoc-in [:auth/auth0 :jwt-config] (local-jwt-config))
-                               (assoc-in [:auth/auth0 :update-roles-fn] local-update-roles!)
-                               (assoc-in [:auth/auth0 :get-roles->uids-fn] local-get-roles->uids!)
-                               (ig/expand)))))
+                         (-> "resources/db-task-config.edn"
+                             (load-config!)
+                             (assoc-in [:db/postgres :jdbc-url] full-uri)
+                             (db-tasks/run-task! :db-tasks/migration))
+                         (-> "resources/server-config.edn"
+                             (load-config!)
+                             (assoc-in [:db/postgres :jdbc-url] full-uri)
+                             (assoc-in [:server/jetty :port] port)
+                             (assoc-in [:auth/auth0 :skip-auth0-delete?] true)
+                             (assoc-in [:auth/auth0 :jwt-config] (local-jwt-config))
+                             (assoc-in [:auth/auth0 :update-roles-fn] local-update-roles!)
+                             (assoc-in [:auth/auth0 :get-roles->uids-fn] local-get-roles->uids!)
+                             (ig/expand))))
                       (ig-repl/go))))
       :teardown (fn []
                   (ig-repl/halt)

@@ -5,4 +5,7 @@
                           :connection-max-attempts   10
                           :connection-retry-delay-ms 3000}
  :db-tasks/migration     {:jdbc-url #ig/ref :db/postgres}
+ :db-tasks/datomic-migration {:migration #ig/ref :db-tasks/migration
+                              :jdbc-url  #ig/ref :db/postgres
+                              :datomic   #ig/ref :db/datomic}
  :db-tasks/accept-orders {:datomic #ig/ref :db/datomic}}
